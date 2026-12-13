@@ -1,0 +1,442 @@
+import SwiftUI
+import QuickLook
+import AVFoundation
+import UniformTypeIdentifiers
+
+// MARK: - Чат
+
+struct ChatView: View {
+    @EnvironmentObject var store: Store
+    @State private var text = ""
+    @EnvironmentObject var sync: SyncEngine
+    @State private var sender: Who = .me
+    @StateObject private var voice = VoiceRecorder()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.screenActive) private var active
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var visible = false
+
+    private func bubbleRadius() -> CGFloat {
+        switch store.p.bubbleStyle {
+        case 1: return 12
+        case 2: return 5
+        default: return 20
+        }
+    }
+
+    var body: some View {
+        let messages = store.data.messages
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    if messages.isEmpty {
+                        EmptyState(icon: "bubble.left.and.bubble.right", title: "Ваш чат",
+                                   text: "Короткие сообщения друг другу. Для общения между устройствами нужна синхронизация.")
+                    }
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                        messageRow(message, index: index, history: messages)
+                            .id(message.id)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 820)
+                .frame(maxWidth: .infinity)
+            }
+            .onChange(of: messages.last?.id) { _, id in
+                guard let id, active, visible else { return }
+                withAnimation(reduced ? nil : Motion.enter) { proxy.scrollTo(id, anchor: .bottom) }
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollIndicators(.hidden)
+            .modifier(SoftTopEdge())
+        }
+        .floatingFooter { composer.frame(maxWidth: 820).frame(maxWidth: .infinity) }
+        .background { WallpaperView(id: store.p.wallpaper).ignoresSafeArea() }
+        .hidesDock()
+        .scrollDismissesKeyboard(.interactively)
+        .onAppear { visible = true }
+        .onDisappear { visible = false; voice.suspend() }
+        .onChange(of: phase) { _, next in if next == .background { voice.suspend() } }
+        .onChange(of: active) { _, front in if !front { voice.suspend() } }
+        .onChange(of: sync.pair?.id) { _, _ in
+            voice.cancel()
+            text = ""
+            sender = .me
+        }
+    }
+
+    private func messageRow(_ m: ChatMessage, index: Int, history: [ChatMessage]) -> some View {
+        let prev: ChatMessage? = index > 0 ? history[index - 1] : nil
+        let next: ChatMessage? = index + 1 < history.count ? history[index + 1] : nil
+        let start = prev?.from != m.from || (prev.map { m.date.timeIntervalSince($0.date) > 300 } ?? true)
+        let showTime = next?.from != m.from || (next.map { $0.date.timeIntervalSince(m.date) > 300 } ?? true)
+        let inset: CGFloat = size.isAccessibilitySize ? 8 : 32
+        return VStack(spacing: 4) {
+            if prev.map({ !Calendar.current.isDate($0.date, inSameDayAs: m.date) }) ?? true {
+                Text(m.date, format: .dateTime.day().month(.wide).year())
+                    .font(.caption.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Pal.card, in: Capsule())
+                    .padding(.vertical, 8)
+            }
+            HStack(spacing: 0) {
+                if m.from == .me { Spacer(minLength: inset) }
+                VStack(alignment: m.from == .me ? .trailing : .leading, spacing: 4) {
+                    if m.kind == "voice" { VoiceBubble(m: m) }
+                    else { textBubble(m) }
+                    if showTime {
+                        Text(m.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
+                            .font(.caption2).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Pal.card, in: Capsule())
+                            .padding(.bottom, 4)
+                    }
+                }
+                if m.from == .partner { Spacer(minLength: inset) }
+            }
+        }
+        .padding(.top, start ? 6 : 0)
+    }
+
+    private func textBubble(_ m: ChatMessage) -> some View {
+        let mine = m.from == .me
+        let color = mine ? store.meColor : Pal.card
+        return Text(m.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(color, in: RoundedRectangle(cornerRadius: bubbleRadius(), style: .continuous))
+            .foregroundStyle(mine ? store.meColor.onAccent : Color.primary)
+            .overlay(alignment: mine ? .bottomLeading : .bottomTrailing) {
+                if m.liked == true {
+                    Image(systemName: "heart.fill").font(.system(size: 13)).foregroundStyle(Color(hex: "D52554"))
+                        .padding(5).background(Pal.card, in: Circle())
+                        .offset(x: mine ? -6 : 6, y: 9)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.bottom, m.liked == true ? 8 : 0)
+            .doubleTapHeart { react(to: m) }
+            .accessibilityLabel(store.name(m.from) + ": " + m.text)
+            .accessibilityValue(m.liked == true ? "Нравится" : "")
+            .accessibilityAction(named: Text(m.liked == true ? "Убрать сердечко" : "Поставить сердечко")) { react(to: m) }
+    }
+
+    private func react(to message: ChatMessage) {
+        guard let index = store.data.messages.firstIndex(where: { $0.id == message.id }) else { return }
+        let liked = store.data.messages[index].liked == true
+        withAnimation(reduced ? nil : Motion.bouncy) { store.data.messages[index].liked = liked ? nil : true }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 4) {
+            if sync.status != .live {
+                Text(sync.status == .notPaired ? "Локальный чат · сообщения не отправляются" : sync.statusText)
+                    .font(.footnote.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Pal.card, in: RoundedRectangle(cornerRadius: 14))
+            }
+            if voice.hasDraft || voice.sending || voice.issue != nil {
+                VoiceDraftControls(voice: voice).padding(6)
+                    .background(Pal.card, in: RoundedRectangle(cornerRadius: 18))
+            }
+            if voice.recording { recorder }
+            else if voice.requesting {
+                Button("Отменить запись") { voice.cancel() }.frame(minHeight: 44)
+            } else if !voice.hasDraft && !voice.sending {
+                input
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .animation(reduced ? nil : Motion.enter, value: voice.recording)
+    }
+
+    private var recorder: some View {
+        HStack(spacing: 10) {
+            Button { voice.cancel(); store.tap() } label: {
+                Image(systemName: "trash").font(.headline).foregroundStyle(.red)
+                    .frame(width: 44, height: 44).glass(Circle(), tint: nil)
+            }
+            .accessibilityLabel("Отменить запись")
+            RecordingWave(voice: voice, color: store.meColor)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .glass(Capsule(), tint: store.glassTint)
+            Button { Task { await voice.submit(using: store) } } label: {
+                roundIcon("arrow.up")
+            }
+            .accessibilityLabel("Отправить голосовое сообщение")
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private var input: some View {
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 8) {
+            if sync.status == .notPaired {
+                Menu {
+                    Button(store.name(.me)) { sender = .me }
+                    Button(store.name(.partner)) { sender = .partner }
+                } label: {
+                    Circle().fill(store.color(sender)).frame(width: 28, height: 28)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Автор: \(store.name(sender))")
+            }
+            TextField("Сообщение", text: $text, axis: .vertical)
+                .lineLimit(1...4)
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .frame(minHeight: 44)
+                .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: store.glassTint)
+            if empty && sync.isPaired && sync.status != .waitingPartner && Demo.screen == nil {
+                Button {
+                    Task {
+                        guard visible, active, phase == .active else { return }
+                        await voice.start(for: sync)
+                    }
+                } label: { roundIcon("mic.fill") }
+                .accessibilityLabel("Записать голосовое сообщение")
+            } else {
+                Button(action: send) { roundIcon("arrow.up").opacity(empty ? 0.4 : 1) }
+                    .disabled(empty)
+                    .accessibilityLabel("Отправить сообщение")
+            }
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private func roundIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(store.meColor.onAccent)
+            .frame(width: 44, height: 44)
+            .background(store.meColor, in: Circle())
+    }
+
+    private func send() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        store.data.messages.append(ChatMessage(text: t, from: sync.status == .notPaired ? sender : .me))
+        text = ""
+        store.tap()
+        store.sfx(.send)
+    }
+}
+
+// MARK: - Планы
+
+struct PlansView: View {
+    @EnvironmentObject var store: Store
+    @State private var adding = false
+
+    var body: some View {
+        Screen {
+            if store.data.plans.isEmpty {
+                EmptyState(icon: "flag", title: "Общие планы", text: "Поездка, ремонт, большая покупка — разбейте на шаги и двигайтесь вместе.",
+                           action: "Новый план", onTap: { adding = true })
+            }
+            ForEach(store.data.plans) { p in
+                NavigationLink { PlanDetail(plan: store.bind(\.plans, p)) } label: {
+                    let done = p.steps.filter { $0.done }.count
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(p.emoji).font(.title)
+                            VStack(alignment: .leading) {
+                                Text(p.title).font(.body.weight(.semibold))
+                                if let d = p.target {
+                                    Text(d.formatted(Date.FormatStyle().locale(ruLocale).day().month(.wide).year())).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Text("\(done)/\(p.steps.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        ProgressView(value: p.steps.isEmpty ? 0 : Double(done) / Double(p.steps.count)).tint(store.meColor)
+                    }
+                    .padding(14).card()
+                }
+                .buttonStyle(PressStyle())
+            }
+        }
+        .navigationTitle("Планы")
+        .pairToolbar(scope: false, add: { adding = true })
+        .sheet(isPresented: $adding) { AddPlanSheet() }
+    }
+}
+
+struct AddPlanSheet: View {
+    @EnvironmentObject var store: Store
+    @State private var title = ""
+    @State private var emoji = "✈️"
+    @State private var hasDate = false
+    @State private var date = Date()
+
+    var body: some View {
+        FormSheet(title: "Новый план", canSave: !title.trimmingCharacters(in: .whitespaces).isEmpty, onSave: {
+            store.data.plans.append(Plan(title: title, emoji: emoji, target: hasDate ? date : nil))
+        }) {
+            Section {
+                TextField("Название", text: $title)
+                TextField("Эмодзи", text: $emoji)
+                Toggle("Целевая дата", isOn: $hasDate)
+                if hasDate { DatePicker("Дата", selection: $date, displayedComponents: .date) }
+            }
+        }
+    }
+}
+
+struct PlanDetail: View {
+    @EnvironmentObject var store: Store
+    @Binding var plan: Plan
+    @State private var text = ""
+
+    var body: some View {
+        Screen {
+            HStack {
+                TextField("Новый шаг", text: $text).onSubmit(add)
+                Button(action: add) { Image(systemName: "plus.circle.fill").font(.title2) }
+            }
+            .padding(14).card()
+            ForEach($plan.steps) { $s in
+                HStack(spacing: 12) {
+                    Button { s.done.toggle(); store.tap() } label: {
+                        Image(systemName: s.done ? "checkmark.circle.fill" : "circle").font(.title3)
+                            .foregroundStyle(s.done ? store.meColor : Color.secondary)
+                    }.buttonStyle(PressStyle())
+                    Text(s.title).strikethrough(s.done)
+                    Spacer()
+                }
+                .padding(14).card()
+            }
+        }
+        .navigationTitle("\(plan.emoji) \(plan.title)")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) {
+                    let id = plan.id
+                    store.data.plans.removeAll { $0.id == id }
+                } label: { Image(systemName: "trash") }
+            }
+        }
+    }
+
+    private func add() {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        plan.steps.append(ListEntry(title: t))
+        text = ""
+    }
+}
+
+// MARK: - Заметки
+
+struct NotesView: View {
+    @EnvironmentObject var store: Store
+    @State private var editing: Note?
+
+    var body: some View {
+        let sorted = store.data.notes.sorted { ($0.pinned ? 1 : 0, $0.date) > ($1.pinned ? 1 : 0, $1.date) }
+        Screen {
+            if sorted.isEmpty {
+                EmptyState(icon: "note.text", title: "Общие заметки", text: "Пароли от wifi, размеры, идеи — всё в одном месте.",
+                           action: "Новая заметка", onTap: { editing = Note(title: "") })
+            }
+            ForEach(sorted) { n in
+                Button { editing = n } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(n.title.isEmpty ? "Без названия" : n.title).font(.body.weight(.semibold))
+                            Spacer()
+                            if n.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(store.partnerColor) }
+                        }
+                        if !n.body.isEmpty { Text(n.body).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(14).card()
+                }
+                .buttonStyle(PressStyle())
+            }
+        }
+        .navigationTitle("Заметки")
+        .pairToolbar(scope: false, add: { editing = Note(title: "") })
+        .sheet(item: $editing) { n in NoteEditor(note: n) }
+    }
+}
+
+struct NoteEditor: View {
+    @EnvironmentObject var store: Store
+    @State var note: Note
+
+    var body: some View {
+        FormSheet(title: "Заметка", onSave: {
+            var n = note
+            n.date = Date()
+            if let i = store.data.notes.firstIndex(where: { $0.id == n.id }) { store.data.notes[i] = n }
+            else if !(n.title.isEmpty && n.body.isEmpty) { store.data.notes.append(n) }
+        }) {
+            Section {
+                TextField("Название", text: $note.title)
+                TextField("Текст", text: $note.body, axis: .vertical).lineLimit(5...20)
+                Toggle("Закрепить", isOn: $note.pinned)
+            }
+            if store.data.notes.contains(where: { $0.id == note.id }) {
+                Section {
+                    Button("Удалить", role: .destructive) {
+                        let id = note.id
+                        store.data.notes.removeAll { $0.id == id }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Файлы
+
+struct FilesView: View {
+    @EnvironmentObject var store: Store
+    @State private var importing = false
+    @State private var preview: URL?
+
+    private var dir: URL {
+        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Files")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    var body: some View {
+        Screen {
+            if store.data.files.isEmpty {
+                EmptyState(icon: "folder", title: "Общие файлы", text: "Билеты, документы, фото. Раздел закрыт Face ID.",
+                           action: "Добавить файл", onTap: { importing = true })
+            }
+            ForEach(store.data.files) { f in
+                HStack(spacing: 12) {
+                    Image(systemName: "doc").font(.title2).foregroundStyle(store.meColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(f.name).font(.body.weight(.medium)).lineLimit(1)
+                        Text(f.date.formatted(Date.FormatStyle().locale(ruLocale).day().month().year())).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    ShareLink(item: dir.appendingPathComponent(f.stored)) { Image(systemName: "square.and.arrow.up") }
+                    Button(role: .destructive) {
+                        try? FileManager.default.removeItem(at: dir.appendingPathComponent(f.stored))
+                        store.data.files.removeAll { $0.id == f.id }
+                    } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
+                }
+                .padding(14).card()
+                .onTapGesture { preview = dir.appendingPathComponent(f.stored) }
+            }
+        }
+        .pairToolbar(scope: false, add: { importing = true })
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { res in
+            guard case .success(let urls) = res else { return }
+            for u in urls {
+                let ok = u.startAccessingSecurityScopedResource()
+                defer { if ok { u.stopAccessingSecurityScopedResource() } }
+                let stored = UUID().uuidString + "-" + u.lastPathComponent
+                if (try? FileManager.default.copyItem(at: u, to: dir.appendingPathComponent(stored))) != nil {
+                    store.data.files.append(FileItem(name: u.lastPathComponent, stored: stored))
+                }
+            }
+        }
+        .quickLookPreview($preview)
+    }
+}
+

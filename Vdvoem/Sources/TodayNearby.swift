@@ -1,0 +1,319 @@
+import SwiftUI
+
+/// «Рядом»: сначала живой статус, затем ближайшие совместные дела.
+/// Одни и те же элементы меняют раскладку, а не идентичность, при повороте и Split View.
+struct TodayNearby: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var sync: SyncEngine
+    @Environment(\.todayPalette) private var pal
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var showStatus: Bool
+    let width: CGFloat
+    @State private var meeting = false
+    @State private var hugged = false
+
+    private var wide: Bool { width >= 640 && type < .xxLarge }
+    private var panelWidth: CGFloat { wide ? (width - 56) / 2 : width - 32 }
+    private var active: [Module] { store.active }
+    private var showConnect: Bool {
+        Demo.screen == nil && (!sync.isPaired || sync.status == .waitingPartner)
+    }
+    private var surface: RoundedRectangle {
+        RoundedRectangle(cornerRadius: min(28, max(12, store.radius)), style: .continuous)
+    }
+    private var sky: [Color] {
+        let start = Color(hex: pal.dark ? "18354F" : "DFEEF6")
+        let end = Color(hex: pal.dark ? "724653" : "FFF0DC")
+        return [HSB.mix(start, pal.bg, 0.12), end]
+    }
+
+    var body: some View {
+        let layout = wide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
+        layout {
+            VStack(spacing: 12) {
+                postcard
+                personal
+                syncNote
+            }
+            .frame(maxWidth: .infinity)
+            upNext.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, wide ? 20 : 16)
+        .padding(.bottom, 28)
+        .foregroundStyle(pal.ink)
+        .sheet(isPresented: $meeting) { MeetingSheet() }
+        .task(id: hugged) {
+            guard hugged else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            hugged = false
+        }
+        .accessibilityIdentifier("today.nearby")
+    }
+
+    private var postcard: some View {
+        let shape = RoundedRectangle(cornerRadius: min(32, max(16, store.radius + 6)), style: .continuous)
+        return VStack(spacing: 0) {
+            NavigationLink { StatusFeedView() } label: {
+                VStack(spacing: 0) {
+                    statusBlock(store.statusNow(.partner))
+                    Image("NearbyHills").resizable()
+                        .aspectRatio(360.0 / 136.0, contentMode: .fit)
+                        .accessibilityHidden(true)
+                }
+                .background(LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("История статусов")
+            .accessibilityIdentifier("nearby.partner")
+            if showConnect || active.contains(.chat) || active.contains(.signal) { actions }
+        }
+        .background(pal.card)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(pal.line, lineWidth: 0.6).allowsHitTesting(false))
+        .shadow(color: pal.shadow.opacity(0.55), radius: 11, y: 5)
+    }
+
+    private func statusBlock(_ status: StatusItem?) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                AvatarFace(who: .partner, size: 40).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.name(.partner)).font(.headline)
+                        .lineLimit(type.isAccessibilitySize ? nil : 2)
+                    if let status {
+                        Text(status.started, style: .relative)
+                            .font(.subheadline)
+                            .accessibilityLabel("Статус: \(status.started.agoText)")
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            Text(status?.title ?? (showConnect ? "Будем на связи?" : "Пока без статуса"))
+                .font(.system(.largeTitle, design: .serif, weight: .medium))
+                .lineLimit(type.isAccessibilitySize ? nil : 4)
+                .fixedSize(horizontal: false, vertical: true)
+            if let status, !status.detailLine.isEmpty {
+                Text(status.detailLine).font(.subheadline)
+                    .lineLimit(type.isAccessibilitySize ? nil : 3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if status?.hasPhoto == true {
+                Label("Смотреть фото", systemImage: "photo").font(.subheadline.weight(.medium))
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 4)
+        .foregroundStyle(pal.dark ? Color(hex: "FFFFFF") : Color(hex: "182530"))
+    }
+
+    private func actionTitle(_ title: String, _ symbol: String, primary: Bool) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(primary ? pal.ink.onAccent : pal.partnerText)
+            .background(primary ? pal.ink : pal.field, in: Capsule())
+            .contentShape(Capsule())
+    }
+
+    private var actions: some View {
+        let layout = panelWidth < 306 || type >= .xLarge
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if showConnect {
+                NavigationLink { SettingsView() } label: {
+                    actionTitle(sync.isPaired ? "Пригласить в пару" : "Подключить пару", "person.2", primary: true)
+                }
+            } else {
+                if active.contains(.chat) {
+                    NavigationLink { ModuleView(module: .chat) } label: {
+                        actionTitle("Написать", "bubble.left", primary: true)
+                    }
+                    .accessibilityIdentifier("nearby.chat")
+                }
+                if active.contains(.signal) {
+                    Button {
+                        guard !hugged else { return }
+                        store.hug()
+                        hugged = true
+                    } label: {
+                        actionTitle(hugged ? "Обнимаю" : "Обнять", hugged ? "heart.fill" : "heart", primary: false)
+                            .contentTransition(.opacity)
+                    }
+                    .disabled(hugged)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: hugged)
+                    .accessibilityIdentifier("nearby.hug")
+                }
+            }
+        }
+        .buttonStyle(PressStyle())
+        .padding(12)
+    }
+
+    private var personal: some View {
+        let count = store.daysTogether
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                store.tap()
+                showStatus = true
+            } label: {
+                HStack(spacing: 12) {
+                    AvatarFace(who: .me, size: 38).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Мой статус").font(.headline)
+                        Text(store.statusNow(.me)?.title ?? "Как вы сейчас?")
+                            .font(.subheadline).foregroundStyle(pal.muted)
+                            .lineLimit(type.isAccessibilitySize ? nil : 2)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "pencil").foregroundStyle(pal.meText)
+                        .font(.headline).accessibilityHidden(true)
+                }
+                .frame(minHeight: 60)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Мой статус")
+            .accessibilityValue(store.statusNow(.me)?.title ?? "Не задан")
+            .accessibilityHint("Изменить статус")
+            .accessibilityIdentifier("nearby.myStatus")
+            Divider()
+            HStack(spacing: 10) {
+                PairMark(size: 16).frame(width: 38)
+                Text("Вместе \(count.formatted(.number.locale(ruLocale))) \(daysWord(count))")
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: 42, alignment: .leading)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 16)
+        .background(pal.card, in: surface)
+    }
+
+    @ViewBuilder private var syncNote: some View {
+        if Demo.screen != nil {
+            Label("Демо · без отправки", systemImage: "eye")
+                .font(.footnote).foregroundStyle(pal.muted)
+        } else {
+            NavigationLink { SettingsView() } label: {
+                Label(sync.status == .live ? "Синхронизация подключена" : sync.statusText,
+                      systemImage: sync.status == .offline ? "icloud.slash" : "arrow.triangle.2.circlepath")
+                    .font(.footnote).foregroundStyle(pal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint("Открыть настройки пары")
+        }
+    }
+
+    private var upNext: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Впереди").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if active.contains(.calendar) {
+                Button { meeting = true } label: {
+                    row("calendar", "Встреча", meetingLine, color: pal.partnerText)
+                }
+                .accessibilityIdentifier("nearby.meeting")
+            }
+            if active.contains(.chat), !showConnect, let message = store.lastPartnerMessage {
+                NavigationLink { ModuleView(module: .chat) } label: {
+                    row("bubble.left", store.name(.partner) + " · " + message.date.agoText,
+                        preview(message), color: pal.meText)
+                }
+            }
+            if active.contains(.tasks) { taskPanel }
+            if active.contains(.mood) {
+                NavigationLink { ModuleView(module: .mood) } label: {
+                    row("face.smiling", "Настроение", moodLine, color: pal.partnerText)
+                }
+            }
+            NavigationLink { SleepView() } label: {
+                row("moon.stars", "Сон", store.sleepLine, color: pal.meText)
+            }
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private var meetingLine: String {
+        guard let (event, days) = store.nextMeeting else { return "Выбрать дату" }
+        let date = event.date.formatted(Date.FormatStyle().locale(ruLocale).day().month(.wide))
+        return "\(date) · \(inDaysText(days))"
+    }
+
+    private var moodLine: String {
+        if let m = store.lastMood(.me) { return moodOf(m.mood).title }
+        return "Отметить настроение"
+    }
+
+    private func preview(_ m: ChatMessage) -> String {
+        if m.kind == "voice" { return "Голосовое сообщение" }
+        if m.kind == "circle" { return "Видеосообщение" }
+        return m.text.isEmpty ? "Открыть чат" : m.text
+    }
+
+    private func row(_ symbol: String, _ title: String, _ detail: String, color: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(color)
+                .frame(width: 30).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline).foregroundStyle(pal.muted)
+                Text(detail).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(pal.muted)
+                .accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(16)
+        .background(pal.card, in: surface)
+        .contentShape(surface)
+    }
+
+    private var taskPanel: some View {
+        let tasks = store.openTasks
+        return VStack(alignment: .leading, spacing: 4) {
+            NavigationLink { ModuleView(module: .tasks) } label: {
+                HStack(spacing: 8) {
+                    Text("Наши дела").font(.headline)
+                    Spacer(minLength: 0)
+                    Text(String(tasks.count)).font(.subheadline.monospacedDigit())
+                        .foregroundStyle(pal.muted)
+                    Image(systemName: "chevron.right").font(.footnote)
+                        .foregroundStyle(pal.muted).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            ForEach(Array(tasks.prefix(3))) { task in
+                Divider()
+                TaskCheckRow(task: task, accent: pal.meText, ink: pal.ink, muted: pal.muted, compact: true)
+            }
+            if tasks.isEmpty {
+                Text("Все дела сделаны").font(.subheadline).foregroundStyle(pal.muted)
+                    .padding(.bottom, 8)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(pal.card, in: surface)
+    }
+}
