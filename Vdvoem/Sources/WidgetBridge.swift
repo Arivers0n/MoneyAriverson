@@ -146,15 +146,7 @@ final class WidgetBridge {
 
         var evs: [WEvent] = []
         for e in store.data.events {
-            var d: Date?
-            if !e.yearly { d = cal.startOfDay(for: e.date) >= today ? cal.startOfDay(for: e.date) : nil }
-            else {
-                var c = cal.dateComponents([.month, .day], from: e.date)
-                for add in 0...1 {
-                    c.year = cal.component(.year, from: today) + add
-                    if let x = cal.date(from: c), x >= today { d = x; break }
-                }
-            }
+            let d = VDCalendarMarkers.nextOccurrence(start: e.date, yearly: e.yearly, from: today, calendar: cal)
             if let d { evs.append(WEvent(title: e.title, emoji: e.emoji, date: d)) }
         }
         s.events = Array(evs.sorted { $0.date < $1.date }.prefix(16))

@@ -284,17 +284,9 @@ struct TodayView: View {
         let module: Module
     }
 
-    /// Ближайшее наступление даты (для ежегодных — в этом или следующем году).
+    /// Та же дата, что в календаре и виджетах, включая 29 февраля.
     private func nextDate(_ e: EventItem) -> Date? {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        if !e.yearly { return cal.startOfDay(for: e.date) >= today ? cal.startOfDay(for: e.date) : nil }
-        var c = cal.dateComponents([.month, .day], from: e.date)
-        for add in 0...1 {
-            c.year = cal.component(.year, from: today) + add
-            if let d = cal.date(from: c), d >= today { return d }
-        }
-        return nil
+        VDCalendarMarkers.nextOccurrence(start: e.date, yearly: e.yearly, from: Date(), calendar: .current)
     }
 
     private func inDays(_ n: Int) -> String {
@@ -739,6 +731,7 @@ struct StatusSheet: View {
     // MARK: Фото
 
     private var photoCard: some View {
+        let pickerAccent = store.meColor
         let has = photo != nil || keepOldPhoto != nil
         return VStack(spacing: 10) {
             PhotosPicker(selection: $pickedPhoto, matching: .images) {
@@ -751,7 +744,7 @@ struct StatusSheet: View {
                         RemoteImage(media: old.media, file: old.file, thumb: "720x0").frame(height: 180)
                     } else {
                         HStack(spacing: 10) {
-                            Image(systemName: "photo.badge.plus").font(.system(size: 22)).foregroundStyle(store.meColor)
+                            Image(systemName: "photo.badge.plus").font(.system(size: 22)).foregroundStyle(pickerAccent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Добавить фото к статусу").font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                                 Text("Партнёр увидит его на экране «Сегодня»").font(.caption).foregroundStyle(.secondary)

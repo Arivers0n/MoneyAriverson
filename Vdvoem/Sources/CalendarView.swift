@@ -105,7 +105,11 @@ struct CalendarView: View {
                     }
                     Spacer()
                     if store.data.events.contains(where: { $0.id == e.id }) {
-                        Button(role: .destructive) { store.data.events.removeAll { $0.id == e.id } } label: {
+                        Button(role: .destructive) {
+                            guard let i = store.data.events.firstIndex(of: e) else { return }
+                            store.data.events.remove(at: i)
+                            Notifier.cancel(e.id.uuidString)
+                        } label: {
                             Image(systemName: "trash").foregroundStyle(.primary.opacity(0.82))
                                 .frame(minWidth: 44, minHeight: 44)
                         }

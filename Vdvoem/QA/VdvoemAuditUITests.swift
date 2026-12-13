@@ -8,7 +8,7 @@ final class VdvoemAuditUITests: XCTestCase {
         app.launchArguments = ["-demo", route, "-scheme", scheme, "-layout", "nearby", "-theme", "lagoon",
                                "-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
         app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12), route)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12), "VDQA:launch:foreground")
         return app
     }
 
@@ -27,9 +27,9 @@ final class VdvoemAuditUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    @MainActor private func expect(_ el: XCUIElement, _ match: NSPredicate) {
+    @MainActor private func expect(_ el: XCUIElement, _ match: NSPredicate, _ context: String) {
         let condition = XCTNSPredicateExpectation(predicate: match, object: el)
-        XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 6), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 6), .completed, context)
     }
 
     @MainActor private func reveal(_ el: XCUIElement, in app: XCUIApplication) -> Bool {
@@ -52,15 +52,17 @@ final class VdvoemAuditUITests: XCTestCase {
             device.orientation = rotation
             for (route, marker) in screens {
                 for scheme in route == "today-root" ? ["light", "dark"] : ["dark"] {
+                    let orientation = rotation.isLandscape ? "landscape" : "portrait"
+                    let context = "VDQA:\(route):\(scheme):\(orientation):"
                     let app = open(route, scheme: scheme)
-                    XCTAssertTrue(named(marker, in: app).waitForExistence(timeout: 8), route)
+                    XCTAssertTrue(named(marker, in: app).waitForExistence(timeout: 8), context + "marker")
                     let frame = app.windows.firstMatch.frame
-                    XCTAssertGreaterThan(frame.width, 0)
-                    XCTAssertEqual(frame.width > frame.height, rotation == .landscapeLeft, route)
+                    XCTAssertGreaterThan(frame.width, 0, context + "frame")
+                    XCTAssertEqual(frame.width > frame.height, rotation == .landscapeLeft, context + "orientation")
                     if route == "today-root" {
-                        XCTAssertTrue(named("Оформление", in: app).exists)
-                        for id in ["nearby.myStatus", "nearby.chat", "nearby.hug"] {
-                            XCTAssertTrue(identified(id, in: app).exists, id)
+                        XCTAssertTrue(named("Оформление", in: app).exists, context + "appearance")
+                        for action in ["myStatus", "chat", "hug"] {
+                            XCTAssertTrue(identified("nearby." + action, in: app).exists, context + action)
                         }
                     }
                     capture("\(route)-\(scheme)-\(rotation.isLandscape ? "landscape" : "portrait")")
@@ -74,18 +76,18 @@ final class VdvoemAuditUITests: XCTestCase {
         let app = open("calendar")
         defer { app.terminate() }
         let day = app.buttons["calendar.day.12"]
-        XCTAssertTrue(day.waitForExistence(timeout: 8))
-        guard day.isHittable else { XCTFail("Calendar day hidden"); return }
+        XCTAssertTrue(day.waitForExistence(timeout: 8), "VDQA:calendar:start")
+        guard day.isHittable else { XCTFail("VDQA:calendar:start hidden"); return }
         XCTAssertGreaterThanOrEqual(day.frame.height, 43.5)
         XCTAssertGreaterThanOrEqual(day.frame.width, 43.5)
         let before = day.label
         XCTAssertTrue(before.contains("12") && before.count > 6, "VoiceOver date")
         day.tap()
-        expect(day, NSPredicate(format: "isSelected == true"))
+        expect(day, NSPredicate(format: "isSelected == true"), "VDQA:calendar:select")
         app.buttons["calendar.next"].tap()
-        expect(day, NSPredicate(format: "isSelected == true AND label != %@", before))
+        expect(day, NSPredicate(format: "isSelected == true AND label != %@", before), "VDQA:calendar:next")
         app.buttons["calendar.previous"].tap()
-        expect(day, NSPredicate(format: "isSelected == true AND label == %@", before))
+        expect(day, NSPredicate(format: "isSelected == true AND label == %@", before), "VDQA:calendar:previous")
         capture("calendar-round-trip")
     }
 
@@ -94,17 +96,17 @@ final class VdvoemAuditUITests: XCTestCase {
         defer { app.terminate() }
         let toggle = identified("tasks.completed", in: app)
         let finished = app.buttons["Вернуть задачу в активные"]
-        guard reveal(toggle, in: app) else { XCTFail("Completion disclosure missing"); return }
+        guard reveal(toggle, in: app) else { XCTFail("VDQA:task:start missing"); return }
         XCTAssertFalse(finished.exists)
         toggle.tap()
-        XCTAssertTrue(finished.waitForExistence(timeout: 5))
+        XCTAssertTrue(finished.waitForExistence(timeout: 5), "VDQA:task:expand")
         toggle.tap()
-        expect(finished, NSPredicate(format: "exists == false"))
+        expect(finished, NSPredicate(format: "exists == false"), "VDQA:task:collapse")
         toggle.tap()
-        guard reveal(finished, in: app) else { XCTFail("Completed task unavailable"); return }
+        guard reveal(finished, in: app) else { XCTFail("VDQA:task:restore hidden"); return }
         capture("tasks-expanded")
         finished.tap()
-        expect(toggle, NSPredicate(format: "exists == false"))
+        expect(toggle, NSPredicate(format: "exists == false"), "VDQA:task:reopen")
         XCTAssertTrue(named("Позвонить маме", in: app).waitForExistence(timeout: 5))
     }
 
@@ -113,31 +115,39 @@ final class VdvoemAuditUITests: XCTestCase {
         defer { app.terminate() }
         let scope = app.buttons["pair.scope"]
         let notice = named("Вы забронировали этот подарок", in: app)
-        XCTAssertTrue(scope.waitForExistence(timeout: 8))
+        XCTAssertTrue(scope.waitForExistence(timeout: 8), "VDQA:wish:start")
         XCTAssertEqual(scope.label, "Мы")
         XCTAssertTrue(notice.waitForExistence(timeout: 4))
         XCTAssertTrue(named("Лампа с тёплым светом", in: app).exists)
         XCTAssertTrue(named("Бумажная карта", in: app).exists)
         scope.tap()
-        expect(scope, NSPredicate(format: "label == %@", "Тест А"))
-        expect(notice, NSPredicate(format: "exists == false"))
+        expect(scope, NSPredicate(format: "label == %@", "Тест А"), "VDQA:wish:me")
+        expect(notice, NSPredicate(format: "exists == false"), "VDQA:wish:me")
         XCTAssertTrue(named("Бумажная карта", in: app).exists)
         XCTAssertFalse(named("Лампа с тёплым светом", in: app).exists)
         capture("wishes-own")
         scope.tap()
-        expect(scope, NSPredicate(format: "label == %@", "Тест Б"))
+        expect(scope, NSPredicate(format: "label == %@", "Тест Б"), "VDQA:wish:partner")
         XCTAssertTrue(notice.waitForExistence(timeout: 4))
         XCTAssertTrue(named("Лампа с тёплым светом", in: app).exists)
         XCTAssertFalse(named("Бумажная карта", in: app).exists)
         capture("wishes-partner")
     }
 
-    @MainActor func testAccessibility() throws {
-        for screen in ["today-root", "calendar", "tasks", "wishes", "chat", "more", "appearance", "status"] {
-            let app = open(screen)
-            defer { app.terminate() }
-            XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 8))
-            try app.performAccessibilityAudit()
-        }
+    @MainActor private func audit(_ screen: String) throws {
+        let app = open(screen)
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 8))
+        try app.performAccessibilityAudit()
     }
+
+    // One result per screen; an audit failure cannot skip the rest.
+    @MainActor func testAccessibilityToday() throws { try audit("today-root") }
+    @MainActor func testAccessibilityCalendar() throws { try audit("calendar") }
+    @MainActor func testAccessibilityTasks() throws { try audit("tasks") }
+    @MainActor func testAccessibilityWishes() throws { try audit("wishes") }
+    @MainActor func testAccessibilityChat() throws { try audit("chat") }
+    @MainActor func testAccessibilityMore() throws { try audit("more") }
+    @MainActor func testAccessibilityAppearance() throws { try audit("appearance") }
+    @MainActor func testAccessibilityStatus() throws { try audit("status") }
 }

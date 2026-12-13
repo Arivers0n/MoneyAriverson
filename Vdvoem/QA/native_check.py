@@ -85,6 +85,7 @@ def source_copy(src, dest):
             shutil.copyfile(f,target)
             digest.update(str(rel).encode()+b"\0"+hashlib.sha256(f.read_bytes()).digest())
     print("SOURCE_SHA256",digest.hexdigest())
+    return digest.hexdigest()
 
 def inspect_plist(info, extension=False, built=False):
     if extension:
@@ -204,6 +205,117 @@ def create_device(family,runtime,options):
             continue
     raise RuntimeError("no new "+family+" simulator could be created")
 
+# Summaries are from a disposable fixture. Never emit raw XCTest data, user-visible
+# labels, names, UUIDs, paths, attachments or messages to the workflow log.
+TEST_IDS = (
+    "testScreens", "testCalendarSelection", "testCompletedRemainRecoverable",
+    "testWishReservationVisibility", "testAccessibilityToday", "testAccessibilityCalendar",
+    "testAccessibilityTasks", "testAccessibilityWishes", "testAccessibilityChat",
+    "testAccessibilityMore", "testAccessibilityAppearance", "testAccessibilityStatus",
+)
+SAFE_TEST = re.compile(r"(?<![a-zA-Z0-9_])("+"|".join(TEST_IDS)+r")(?![a-zA-Z0-9_])")
+SAFE_STAGE = re.compile(
+    r"(?<![a-zA-Z0-9_])VDQA:((?:today-root|tasks|calendar|wishes|more|appearance|chat|status)"
+    r":(?:dark|light):(?:portrait|landscape):(?:marker|frame|orientation|appearance|myStatus|chat|hug)"
+    r"|(?:calendar|task|wish|launch):(?:start|select|previous|next|expand|collapse|reopen|me|partner|foreground|restore))"
+    r"(?![a-zA-Z0-9_])"
+)
+CATEGORIES = (
+    ("contrast",r"contrast"),
+    ("clipped",r"clipp|truncat"),
+    ("dynamic-type",r"dynamic.?type"),
+    ("hit-region",r"hit.?region|hit.?target"),
+    ("not-hittable",r"not hittable|not interactable|not enabled|not visible|hidden|unavailable element"),
+    ("label",r"element.?description|missing.*label|not labeled"),
+    ("traits",r"\btraits?\b|element.?traits?"),
+    ("accessibility",r"accessibility|ax.?audit|accessibilityauditissue"),
+    ("missing-element",r"no matches found|no matching|not found|element.*(not exist|missing)|no element"),
+    ("ambiguous-element",r"multiple matching|multiple matches|more than one match"),
+    ("timeout",r"time.?out|timed out|exceeded|failed to wait|waiter|expectation"),
+    ("launch",r"failed to (?:install|launch)|unable to launch|application failed"),
+    ("crash",r"crash|unexpected exit|abort|lost connection|terminated unexpectedly"),
+    ("predicate",r"key.value|undefined key|predicate|unrecognized selector"),
+    ("expect-true",r"XCTAssertTrue"),
+    ("expect-false",r"XCTAssertFalse"),
+    ("expect-equal",r"XCTAssertEqual"),
+    ("size",r"XCTAssertGreater|XCTAssertLess|frame"),
+    ("failure",r"XCTFail"),
+)
+
+def test_id(raw):
+    match=SAFE_TEST.search(raw) if isinstance(raw,str) else None
+    return match[1] if match else None
+
+def reason(raw):
+    # Only controlled symbols can cross from the result bundle to public stdout.
+    raw=raw[:24000] if isinstance(raw,str) else ""
+    stage=SAFE_STAGE.search(raw)
+    line=re.search(r"VdvoemAuditUITests\.swift(?::|\()([1-9]\d{0,2})(?!\d)",raw)
+    labels=[name for name,pattern in CATEGORIES if re.search(pattern,raw,re.I)]
+    parts=[]
+    if stage: parts.append(stage[1])
+    if line: parts.append("L"+line[1])
+    return " ".join(parts+[",".join(labels[:5]) if labels else "unclassified"])
+
+def read_result(path,section):
+    try:
+        proc=subprocess.run(["xcrun","xcresulttool","get","test-results",section,"--path",str(path)],
+                            env=ENV,capture_output=True,check=False,timeout=45)
+        if proc.returncode!=0: return {}
+        root=json.loads(proc.stdout)
+        return root if isinstance(root,dict) else {}
+    except (OSError,ValueError,TypeError,subprocess.SubprocessError):
+        return {}
+
+def report_result(path,suffix,expected):
+    require(suffix in ("phone-large","phone-accessibility-extra-large","pad-large","pad-accessibility-extra-large"),
+            "unknown simulated profile")
+    summary=read_result(path,"summary")
+    def count(k):
+        n=summary.get(k)
+        return n if type(n) is int and 0<=n<=1000 else None
+    passed,failed,skipped,total=(count(k) for k in ("passedTests","failedTests","skippedTests","totalTestCount"))
+    print("XCRESULT",suffix,"total",total,"passed",passed,"failed",failed,"skipped",skipped)
+    failures=set()
+    rows=summary.get("testFailures",[])
+    for row in rows if isinstance(rows,list) else []:
+        if not isinstance(row,dict): continue
+        name=next((k for field in ("testIdentifierString","testName","testIdentifier")
+                   if (k:=test_id(row.get(field)))),None)
+        failures.add((name or "runner",reason(row.get("failureText",row.get("message","")))))
+    # The tree records individual statuses, and can supply detail where summary
+    # only reports a generic failure or an aggregate count.
+    tree=read_result(path,"tests")
+    states={}
+    def walk(nodes,current=None):
+        for node in nodes if isinstance(nodes,list) else []:
+            if not isinstance(node,dict): continue
+            name=test_id(node.get("nodeIdentifier")) or test_id(node.get("name")) or current
+            kind=node.get("nodeType")
+            if kind in ("Test Case","Test") and name:
+                status=node.get("result")
+                if status in ("Passed","Failed","Skipped","Expected Failure","Unknown"):
+                    states[name]=status
+            if kind in ("Failure Message","Test Failure"):
+                failures.add((name or "runner",reason(node.get("name",""))))
+            walk(node.get("children"),name)
+    walk(tree.get("testNodes",[]))
+    for name in sorted(states):
+        print("XCSTATUS",suffix,name,states[name])
+    for name,detail in sorted(failures)[:120]:
+        print("XCFAIL",suffix,name,detail)
+    # The command's exit code alone is not evidence that the filtered test ran.
+    if not summary:
+        print("XCFAIL",suffix,"runner","missing-summary")
+        return False
+    if not states:
+        print("XCRESULT",suffix,"no individual test nodes; using exact summary counts")
+    missing=sorted(set(expected)-set(states)) if states else []
+    if missing: print("XCFAIL",suffix,"runner","tests-not-run",",".join(missing))
+    return (summary.get("result") in ("Passed","Succeeded","Success") and passed==total==len(expected)
+            and failed==0 and skipped in (None,0) and not failures and not missing
+            and (not states or all(states.get(k)=="Passed" for k in expected)))
+
 def simulator_tests(project,derived,results):
     generate(project)
     inventory=list(devices())
@@ -213,7 +325,7 @@ def simulator_tests(project,derived,results):
         udid=create_device(family,runtime,options)
         try:
             run("xcrun","simctl","boot",udid)
-            run("xcrun","simctl","bootstatus",udid,"-b",timeout=300)
+            run("xcrun","simctl","bootstatus",udid,"-b",timeout=420)
             common=["xcodebuild","-quiet","-project","Vdvoem.xcodeproj","-scheme","VdvoemAudit",
                     "-configuration","Debug","-destination","platform=iOS Simulator,id="+udid,
                     "-derivedDataPath",derived,"-parallel-testing-enabled","NO",
@@ -223,13 +335,26 @@ def simulator_tests(project,derived,results):
             for size in ("large","accessibility-extra-large"):
                 run("xcrun","simctl","ui",udid,"content_size",size)
                 suffix=family+"-"+size
-                action=["-resultBundlePath",results/(suffix+".xcresult")]
+                bundle=results/(suffix+".xcresult")
+                action=["-resultBundlePath",bundle]
                 if size!="large":
                     action+=["-only-testing:VdvoemAuditUITests/VdvoemAuditUITests/testScreens"]
+                expected=TEST_IDS if size=="large" else ("testScreens",)
+                ok=False
                 try:
-                    run(*common,*action,"test-without-building",cwd=project,timeout=600)
-                    print("PASS UI",suffix)
-                except subprocess.CalledProcessError:
+                    # Do not publish console snapshots or simulator paths in the workflow log.
+                    proc=subprocess.run([str(x) for x in (*common,*action,"test-without-building")],
+                                        cwd=project,env=ENV,stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL,timeout=600,check=False)
+                    ok=proc.returncode==0
+                    if not ok: print("XCFAIL",suffix,"runner","test-exit",int(proc.returncode))
+                except subprocess.TimeoutExpired:
+                    print("XCFAIL",suffix,"runner","execution-timeout")
+                except OSError:
+                    print("XCFAIL",suffix,"runner","unable-to-start")
+                complete=report_result(bundle,suffix,expected)
+                if ok and complete: print("PASS UI",suffix)
+                else:
                     failed.append(suffix)
                     print("FAIL UI",suffix)
         finally:
@@ -241,6 +366,7 @@ def simulator_tests(project,derived,results):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("project",type=Path)
+    parser.add_argument("--device-only",action="store_true",help="verify the unsigned native product, then stop")
     parser.add_argument("--private-results",type=Path,help="new local folder for synthetic xcresult only; prohibited in CI")
     args=parser.parse_args()
     require(sys.platform=="darwin","requires macOS and Xcode; a Linux parse is not a native build")
@@ -253,11 +379,21 @@ def main():
     with tempfile.TemporaryDirectory(prefix="vd-qa-") as work:
         root=Path(work)
         source=args.project.resolve()
-        device=root/"Device"
-        source_copy(source,device)
-        build(device,root/"DeviceDD") # mandatory, fail early
+        verified=os.environ.get("VERIFIED_DEVICE_SOURCE")
+        if verified is None:
+            device=root/"Device"
+            verified=source_copy(source,device)
+            build(device,root/"DeviceDD") # mandatory, fail early
+            if args.device_only:
+                if os.environ.get("GITHUB_ACTIONS")=="true":
+                    with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as file:
+                        print("source="+verified,file=file)
+                print("PASS unsigned product verification")
+                return
+        else:
+            require(os.environ.get("GITHUB_ACTIONS")=="true" and not args.device_only,"unexpected workflow state")
         ui=root/"Simulator"
-        source_copy(source,ui)
+        require(source_copy(source,ui)==verified,"device and simulator sources differ")
         isolate_demo(ui,Path(__file__).with_name("VdvoemAuditUITests.swift"))
         if args.private_results:
             require(not os.environ.get("CI"),"CI cannot export test results")

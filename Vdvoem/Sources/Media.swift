@@ -186,6 +186,7 @@ struct PhotoComposer: View {
     }
 
     var body: some View {
+        let pickerAccent = store.meColor
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
@@ -200,7 +201,7 @@ struct PhotoComposer: View {
                                 ProgressView("Подготовка фото…")
                             } else {
                                 VStack(spacing: 8) {
-                                    Image(systemName: "photo.badge.plus").font(.system(size: 38)).foregroundStyle(store.meColor)
+                                    Image(systemName: "photo.badge.plus").font(.system(size: 38)).foregroundStyle(pickerAccent)
                                     Text("Выбрать фото").font(.headline).foregroundStyle(.primary)
                                 }
                             }

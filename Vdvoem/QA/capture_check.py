@@ -37,7 +37,7 @@ MARKER = r'''        .task(id: ready) { @MainActor in
             else { return }
             let mark = cache.appendingPathComponent(ticket + ".ready")
             do { try await Task.sleep(nanoseconds: 1_600_000_000) } catch { return }
-            for i in 1...80 {
+            for i in 1...300 {
                 guard !Task.isCancelled,
                       store.p.myName == "Тест А", store.p.partnerName == "Тест Б",
                       store.p.themeID == theme, store.p.theme.rawValue == scheme,
@@ -60,7 +60,7 @@ def instrument(folder):
     require(text.count(key)==1, "cannot locate disposable demo root")
     demo.write_text("import UIKit\n"+text.replace(key,key+"\n"+MARKER),encoding="utf-8")
 
-def wait_marker(path, token, last=0, timeout=24):
+def wait_marker(path, token, last=0, timeout=48):
     until=time.monotonic()+timeout
     while time.monotonic()<until:
         if path.is_file() and not path.is_symlink():
@@ -85,9 +85,23 @@ def shot(device, plan, target):
     try:
         index=wait_marker(ready,token)
         run("xcrun","simctl","io",device,"screenshot","--type=png",target,output=True,timeout=12)
-        wait_marker(ready,token,index,timeout=6)
+        wait_marker(ready,token,index,timeout=12)
     finally:
         run("xcrun","simctl","terminate",device,BUNDLE,output=True,timeout=30)
+
+def confirmed_shot(device, plan, root):
+    # Retry a cold simulator once, with a different process and ticket.
+    # A bad token, invalid image, duplicate or wrong theme is never suppressed.
+    for attempt in (1,2):
+        target=root/(str(uuid.uuid4())+".png")
+        try:
+            shot(device,plan,target)
+            return target
+        except RuntimeError as err:
+            if attempt!=1 or str(err)!="no confirmed foreground fixture": raise
+            print("Foreground not established; retrying once with a fresh process")
+            run("xcrun","simctl","bootstatus",device,"-b",timeout=120)
+    raise RuntimeError("no confirmed foreground fixture")
 
 def png(path,inspector):
     require(path.is_file() and not path.is_symlink() and 2048<path.stat().st_size<=12*1024*1024,
@@ -143,14 +157,13 @@ def capture(app,root,inspector,output):
             udid=gate.create_device(family,runtime,options)
             try:
                 run("xcrun","simctl","boot",udid)
-                run("xcrun","simctl","bootstatus",udid,"-b",timeout=300)
+                run("xcrun","simctl","bootstatus",udid,"-b",timeout=420)
                 run("xcrun","simctl","ui",udid,"content_size","large")
                 run("xcrun","simctl","install",udid,app)
                 compare={}
                 for n,plan in enumerate(PLAN,1):
-                    target=root/(str(uuid.uuid4())+".png")
                     try:
-                        shot(udid,plan,target)
+                        target=confirmed_shot(udid,plan,root)
                         data,stats=png(target,inspector)
                         require(not any(data==x[2] for x in frames),"repeat")
                         if n==1: compare["light"]=stats["mean"]
@@ -160,7 +173,8 @@ def capture(app,root,inspector,output):
                         print("Verified",family,n,stats["width"],stats["height"])
                     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as err:
                         errors+=1
-                        print("Preview failed",family,n,type(err).__name__)
+                        detail=str(err) if isinstance(err, RuntimeError) else type(err).__name__
+                        print("Preview failed",family,n,detail)
             finally:
                 subprocess.run(["xcrun","simctl","shutdown",udid],env=gate.ENV,check=False,timeout=90)
                 run("xcrun","simctl","delete",udid)
@@ -182,11 +196,15 @@ def main():
         root=Path(work)
         sdk=run("xcrun","--sdk","iphoneos","--show-sdk-version",output=True).strip()
         require(int(sdk.split(".")[0])>=26,"iOS SDK 26 or higher is required")
-        app=root/"Device"
-        gate.source_copy(source,app)
-        gate.build(app,root/"DeviceDD")
+        verified=os.environ.get("VERIFIED_DEVICE_SOURCE")
+        if verified is None:
+            app=root/"Device"
+            verified=gate.source_copy(source,app)
+            gate.build(app,root/"DeviceDD")
+        else:
+            require(os.environ.get("GITHUB_ACTIONS")=="true","unexpected workflow state")
         project=root/"Simulator"
-        gate.source_copy(source,project)
+        require(gate.source_copy(source,project)==verified,"device and preview sources differ")
         instrument(project)
         gate.generate(project)
         dd=root/"SimDD"

@@ -81,22 +81,23 @@ struct AvatarPickerRow: View {
     @State private var loading = false
 
     var body: some View {
+        let hasAvatar = store.avatarItem(who) != nil
         HStack(spacing: 14) {
             AvatarFace(who: who, size: 56)
                 .overlay(Circle().stroke(store.color(who), lineWidth: 2).padding(-3))
             VStack(alignment: .leading, spacing: 2) {
                 Text(store.name(who)).font(.subheadline.weight(.semibold))
-                Text(store.avatarItem(who) == nil ? "Без фото" : "Фото установлено").font(.footnote).foregroundStyle(.secondary)
+                Text(hasAvatar ? "Фото установлено" : "Без фото").font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
             if loading { ProgressView() }
             PhotosPicker(selection: $picked, matching: .images) {
-                Text(store.avatarItem(who) == nil ? "Выбрать" : "Заменить")
+                Text(hasAvatar ? "Заменить" : "Выбрать")
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Pal.field, in: Capsule())
             }
-            if store.avatarItem(who) != nil {
+            if hasAvatar {
                 Button { withAnimation(Motion.spring) { store.setAvatar(who, image: nil) } } label: {
                     Image(systemName: "trash").font(.footnote.weight(.semibold)).foregroundStyle(.red)
                         .padding(8).background(Pal.field, in: Circle())

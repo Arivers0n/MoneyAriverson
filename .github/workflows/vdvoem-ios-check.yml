@@ -12,7 +12,7 @@ jobs:
   verify:
     if: github.repository == 'Arivers0n/MoneyAriverson' && github.run_attempt == '1'
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       GIT_TERMINAL_PROMPT: '0'
       PYTHONUNBUFFERED: '1'
@@ -55,10 +55,20 @@ jobs:
           ditto -x -k vd-generator.zip vd-generator
           chmod u+x vd-generator/xcodegen/bin/xcodegen
           echo "$RUNNER_TEMP/vd-generator/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Verify unsigned device target and capture isolated simulator previews
+      - name: Build and verify the exact unsigned iPhone and iPad device binaries
+        id: native
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python3 Vdvoem/QA/native_check.py Vdvoem --device-only
+          test -z "$(git status --porcelain -- Vdvoem)"
+      - name: Capture the verified candidate on independent iPhone and iPad simulators
         id: previews
         shell: bash
         env:
+          VERIFIED_DEVICE_SOURCE: ${{ steps.native.outputs.source }}
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           set -euo pipefail
@@ -73,9 +83,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           compression-level: 0
-      - name: Run isolated UI regressions
+      - name: Run isolated UI regressions independently from preview collection
+        if: always() && !cancelled() && steps.native.outcome == 'success'
         shell: bash
         env:
+          VERIFIED_DEVICE_SOURCE: ${{ steps.native.outputs.source }}
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           set -euo pipefail

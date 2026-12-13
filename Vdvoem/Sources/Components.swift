@@ -334,7 +334,7 @@ struct LockGate<Content: View>: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if ok && active && phase != .background {
                 content()
                     .overlay {

@@ -48,13 +48,7 @@ extension Store {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         func next(_ e: EventItem) -> Date? {
-            if !e.yearly { return cal.startOfDay(for: e.date) >= today ? cal.startOfDay(for: e.date) : nil }
-            var c = cal.dateComponents([.month, .day], from: e.date)
-            for add in 0...1 {
-                c.year = cal.component(.year, from: today) + add
-                if let d = cal.date(from: c), d >= today { return d }
-            }
-            return nil
+            VDCalendarMarkers.nextOccurrence(start: e.date, yearly: e.yearly, from: today, calendar: cal)
         }
         guard let (e, d) = data.events.compactMap({ e in next(e).map { (e, $0) } }).min(by: { $0.1 < $1.1 }) else { return nil }
         return (e, cal.dateComponents([.day], from: today, to: d).day ?? 0)
