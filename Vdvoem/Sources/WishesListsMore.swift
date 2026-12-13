@@ -83,6 +83,7 @@ private enum WishLink {
               let authority = input[split.upperBound...].split(omittingEmptySubsequences: false, whereSeparator: { "/?#".contains($0) }).first,
               !authority.contains("%"), !authority.contains("@"),
               let parts = URLComponents(string: input),
+              !authority.contains(":") || parts.port != nil,
               let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
               parts.user == nil, parts.password == nil, parts.port.map({ (1...65535).contains($0) }) ?? true,
               let url = parts.url, let host = url.host, host.utf8.count <= 253 else { return nil }
@@ -357,14 +358,14 @@ struct MoreView: View {
                 if module == .question && !answeredToday {
                     Circle().fill(store.partnerColor).frame(width: 9, height: 9)
                 }
-                if module.locked { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(.secondary) }
+                if module.locked { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(Pal.faint) }
                 if store.bar.contains(module) {
-                    Image(systemName: "pin.fill").font(.footnote).foregroundStyle(.secondary)
+                    Image(systemName: "pin.fill").font(.footnote).foregroundStyle(Pal.faint)
                 }
             }
             Text(module.title).font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(module.subtitle).font(.caption).foregroundStyle(.secondary)
+            Text(module.subtitle).font(.caption).foregroundStyle(Pal.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(.leading)

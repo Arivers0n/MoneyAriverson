@@ -47,7 +47,7 @@ final class VdvoemAuditUITests: XCTestCase {
         defer { device.orientation = .portrait }
         let screens = [("today-root", "Сегодня"), ("tasks", "Задачи"), ("calendar", "Календарь"),
                        ("wishes", "Хотелки"), ("more", "Ещё"), ("appearance", "Оформление"),
-                       ("chat", "Записать голосовое сообщение"), ("status", "Мой статус")]
+                       ("chat", "Отправить сообщение"), ("status", "Мой статус")]
         for rotation in rotations {
             device.orientation = rotation
             for (route, marker) in screens {

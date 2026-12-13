@@ -191,7 +191,8 @@ struct SectionTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
-            Text(text).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            Text(text).font(.footnote.weight(.medium)).foregroundStyle(Pal.ink2)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
         }
         .padding(.top, 10).padding(.horizontal, 4)
@@ -208,14 +209,14 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 56)).foregroundStyle(.tertiary).padding(.top, 70)
+            Image(systemName: icon).font(.system(size: 56)).foregroundStyle(Pal.faint).padding(.top, 70)
             Text(title).font(.title2.weight(.medium)).multilineTextAlignment(.center)
-            Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(text).font(.subheadline).foregroundStyle(Pal.muted).multilineTextAlignment(.center)
             if let action, let onTap {
                 Button(action: onTap) { Text(action).bigButton() }.padding(.top, 10)
             }
             if let hint {
-                Text(hint).font(.footnote.monospaced()).foregroundStyle(.secondary)
+                Text(hint).font(.footnote.monospaced()).foregroundStyle(Pal.muted)
                     .multilineTextAlignment(.center).padding(.top, 4)
             }
         }
@@ -258,14 +259,24 @@ struct FormSheet<C: View>: View {
 }
 
 struct Chip: View {
+    @Environment(\.colorScheme) private var scheme
     let text: String
     var color: Color = .secondary
+
+    private var label: Color {
+        if color == .secondary { return Pal.muted }
+        if color == Theme.accent { return Pal.meText }
+        if color == Theme.accent2 { return Pal.partnerText }
+        return TodayPalette.readable(color, dark: scheme == .dark)
+    }
+
     var body: some View {
         Text(text)
             .font(.caption.weight(.medium))
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(color.opacity(0.14), in: Capsule())
-            .foregroundStyle(color)
+            .foregroundStyle(label)
+            .background(color == .secondary ? Pal.field : color.opacity(0.10), in: Capsule())
+            .background(Pal.card, in: Capsule())
     }
 }
 
@@ -338,7 +349,7 @@ struct LockGate<Content: View>: View {
                         Image(systemName: "lock.fill").font(.largeTitle).accessibilityHidden(true)
                         Text("«\(title)» под защитой").font(.title2.bold())
                         Text(problem ?? "Подтвердите вход с помощью Face ID, Touch ID или кода-пароля устройства.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Pal.muted)
                         Button { auth() } label: { Text("Разблокировать").bigButton() }
                             .disabled(context != nil)
                     }

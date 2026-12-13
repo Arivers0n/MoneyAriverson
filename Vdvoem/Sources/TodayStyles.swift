@@ -363,11 +363,14 @@ extension Store {
         return (e, cal.dateComponents([.day], from: today, to: cal.startOfDay(for: e.date)).day ?? 0)
     }
 
-    func setMeeting(_ date: Date?) {
+    /// Во время выбора даты из пары могла прийти другая, более ранняя встреча.
+    /// При любом расхождении оставляем обе записи нетронутыми и обновляем форму.
+    func setMeeting(_ date: Date?, expecting shown: EventItem?) -> Bool {
+        guard shown == nextMeeting?.0 else { return false }
+        let cal = Calendar.current
+        if let date, date < cal.startOfDay(for: Date()) { return false }
         var d = data
-        // Меняем именно ближайшую встречу, а не первый элемент несортированного массива.
-        let id = nextMeeting?.0.id
-        let idx = d.events.firstIndex { $0.id == id }
+        let idx = d.events.firstIndex { $0.id == shown?.id }
         if let date {
             if let i = idx { d.events[i].date = date }
             else {
@@ -377,9 +380,12 @@ extension Store {
             }
         } else if let i = idx {
             d.events.remove(at: i)
+        } else {
+            return false
         }
         data = d
         tap()
+        return true
     }
 
     /// Время суток словом.
@@ -442,6 +448,9 @@ struct TaskCheckRow: View {
 /// Дата следующей встречи.
 struct MeetingSheet: View {
     @State private var confirmRemoval = false
+    @State private var shown: EventItem?
+    @State private var loaded = false
+    @State private var stale = false
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var date = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
@@ -453,9 +462,10 @@ struct MeetingSheet: View {
                     DatePicker("Дата встречи", selection: $date, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
                         .datePickerStyle(.graphical)
                         .environment(\.locale, ruLocale)
-                    Button { store.setMeeting(date); dismiss() } label: { Text("Сохранить").bigButton() }
+                    Button { commit(date) } label: { Text("Сохранить").bigButton() }
                         .buttonStyle(PressStyle())
-                    if store.nextMeeting != nil {
+                        .disabled(!loaded)
+                    if shown != nil {
                         Button("Убрать встречу", role: .destructive) { confirmRemoval = true }
                             .frame(minHeight: 44)
                     }
@@ -465,7 +475,7 @@ struct MeetingSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .confirmationDialog("Убрать ближайшую встречу из календаря?", isPresented: $confirmRemoval, titleVisibility: .visible) {
-                Button("Убрать встречу", role: .destructive) { store.setMeeting(nil); dismiss() }
+                Button("Убрать встречу", role: .destructive) { commit(nil) }
                 Button("Отмена", role: .cancel) {}
             }
             .navigationTitle("Следующая встреча")
@@ -473,7 +483,27 @@ struct MeetingSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
         }
         .presentationDetents([.large])
-        .onAppear { if let (e, _) = store.nextMeeting { date = e.date } }
+        .onAppear { if !loaded { reload() } }
+        .alert("Проверьте дату встречи", isPresented: $stale) {
+            Button("Обновить") { reload() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("За это время календарь изменился. Ваши действия не изменили записи.")
+        }
+    }
+
+    private func reload() {
+        shown = store.nextMeeting?.0
+        date = shown?.date ?? Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+        loaded = true
+    }
+
+    private func commit(_ value: Date?) {
+        guard loaded, store.setMeeting(value, expecting: shown) else {
+            stale = true
+            return
+        }
+        dismiss()
     }
 }
 
@@ -498,7 +528,7 @@ struct TodayStylePicker: View {
                 .onAppear { proxy.scrollTo(selection, anchor: .center) }
             }
             Text((TodayStyle(rawValue: selection) ?? .nearby).about)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Pal.muted)
                 .contentTransition(.opacity)
                 .animation(Motion.curve(0.2), value: selection)
         }

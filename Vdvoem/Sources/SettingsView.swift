@@ -3,7 +3,16 @@ import UserNotifications
 
 struct SettingsView: View {
     @EnvironmentObject var store: Store
-    @State private var confirmReset = false
+    @EnvironmentObject private var sync: SyncEngine
+
+    private var locationNote: String {
+        if sync.historySuspended { return "Обмен геопозицией приостановлен. Войдите в прежний аккаунт." }
+        if !sync.isPaired { return "До подключения пары координаты сохраняются на устройстве. После подключения новые координаты смогут передаваться партнёру." }
+        if (sync.checkpoint?.protocolVersion ?? 1) < 2 {
+            return "Для расчёта расстояния нужны координаты обоих. Сейчас они сохраняются на устройстве и смогут отправиться партнёру после обновления сервера."
+        }
+        return "При включении координаты передаются в пару для расчёта расстояния. Обновляются при заметном перемещении."
+    }
 
     var body: some View {
         Screen {
@@ -53,10 +62,10 @@ struct SettingsView: View {
                     ArtIcon(symbol: "paintpalette", color: Color(hex: "C084FC"), size: 20).frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Оформление").font(.headline).foregroundStyle(.primary)
-                        Text("Темы, обои чата, значок приложения").font(.footnote).foregroundStyle(.secondary)
+                        Text("Темы, обои чата, значок приложения").font(.footnote).foregroundStyle(Pal.muted)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Pal.faint)
                 }
                 .padding(16).card()
             }
@@ -84,26 +93,26 @@ struct SettingsView: View {
                     ArtIcon(symbol: "arrow.up.arrow.down", color: Color(hex: "AEB8C8"), size: 18).frame(width: 36, height: 36)
                     Text("Порядок и нижняя панель").font(.body.weight(.medium))
                     Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").foregroundStyle(Pal.faint)
                 }
                 .padding(16).card()
             }
             .buttonStyle(PressStyle())
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Аккаунт").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                Text("Аккаунт").font(.footnote.weight(.medium)).foregroundStyle(Pal.muted)
                 AccountPanel()
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Пара").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                Text("Пара").font(.footnote.weight(.medium)).foregroundStyle(Pal.muted)
                 PairPanel()
             }
 
             group("Геопозиция") {
                 Toggle("Показывать расстояние между нами", isOn: $store.data.profile.shareLocation)
-                Text("Точные координаты видны только партнёру. Обновляются, когда вы заметно перемещаетесь.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text(locationNote)
+                    .font(.footnote).foregroundStyle(Pal.muted)
                 if store.location.denied && store.p.shareLocation {
                     Text("Доступ к геопозиции выключен: Настройки устройства → Вдвоём → Геопозиция.")
                         .font(.footnote).foregroundStyle(.orange)
@@ -194,7 +203,7 @@ struct PushStatusRow: View {
                 Label("Сообщения и ходы партнёра", systemImage: "bell.badge")
                 Spacer()
                 Text(!sync.isPaired ? "после пары" : (!allowed ? "выключено" : (Push.working ? "включено" : "проверяем…")))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Pal.muted)
             }
             if sync.isPaired && !allowed {
                 Button("Разрешить в настройках устройства") {
@@ -202,7 +211,7 @@ struct PushStatusRow: View {
                 }
                 .font(.footnote.weight(.semibold))
             } else if sync.isPaired && !Push.working {
-                Text("Если уведомлений нет, откройте приложение, чтобы обновить данные.").font(.footnote).foregroundStyle(.secondary)
+                Text("Если уведомлений нет, откройте приложение, чтобы обновить данные.").font(.footnote).foregroundStyle(Pal.muted)
             }
         }
         .task(id: phase) {

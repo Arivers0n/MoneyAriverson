@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Apple simulator previews. Only the encrypted packet can leave this ephemeral work directory."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+import zipfile
+
+import native_check as gate
+from native_check import require, run
+
+QA = Path(__file__).resolve().parent
+BUNDLE = "ru.vdvoem.app"
+PLAN = (
+    ("today-root", "lagoon", "light"),
+    ("today-root", "lagoon", "dark"),
+    ("tasks", "lagoon", "dark"),
+    ("calendar", "lagoon", "dark"),
+    ("appearance", "lagoon", "dark"),
+    ("today-root", "paper", "light"),
+)
+MARKER = r'''        .task(id: ready) { @MainActor in
+            guard ready, let ticket = Demo.value("-previewTicket"),
+                  UUID(uuidString: ticket) != nil,
+                  let route = Demo.screen,
+                  let scheme = Demo.value("-scheme"),
+                  let theme = Demo.value("-theme"),
+                  let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            else { return }
+            let mark = cache.appendingPathComponent(ticket + ".ready")
+            do { try await Task.sleep(nanoseconds: 1_600_000_000) } catch { return }
+            for i in 1...80 {
+                guard !Task.isCancelled,
+                      store.p.myName == "Тест А", store.p.partnerName == "Тест Б",
+                      store.p.themeID == theme, store.p.theme.rawValue == scheme,
+                      Demo.value("-layout") == "nearby"
+                else { return }
+                if UIApplication.shared.applicationState == .active {
+                    let token = [ticket, route, theme, scheme, String(i)].joined(separator: "|")
+                    do { try Data(token.utf8).write(to: mark, options: .atomic) } catch { return }
+                }
+                do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }
+            }
+        }'''
+
+def instrument(folder):
+    # Only the disposable simulator copy gets a foreground readiness signal.
+    gate.isolate_demo(folder, QA / "VdvoemAuditUITests.swift")
+    demo=folder/"Sources/Demo.swift"
+    text=demo.read_text()
+    key="        .environmentObject(dial)"
+    require(text.count(key)==1, "cannot locate disposable demo root")
+    demo.write_text("import UIKit\n"+text.replace(key,key+"\n"+MARKER),encoding="utf-8")
+
+def wait_marker(path, token, last=0, timeout=24):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        if path.is_file() and not path.is_symlink():
+            raw=path.read_text(encoding="utf-8")
+            head,_,count=raw.rpartition("|")
+            require(head==token and count.isdecimal(), "unexpected foreground proof")
+            if int(count)>last: return int(count)
+        time.sleep(0.12)
+    raise RuntimeError("no confirmed foreground fixture")
+
+def shot(device, plan, target):
+    route,theme,scheme=plan
+    ticket=str(uuid.uuid4())
+    args=["-demo",route,"-scheme",scheme,"-theme",theme,"-layout","nearby",
+          "-AppleLanguages","(ru)","-AppleLocale","ru_RU","-previewTicket",ticket]
+    if route=="appearance": args+=["-scroll","themes"]
+    run("xcrun","simctl","launch","--terminate-running-process",device,BUNDLE,*args,output=True,timeout=60)
+    data=Path(run("xcrun","simctl","get_app_container",device,BUNDLE,"data",output=True).strip())
+    require(data.is_absolute() and data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
+    ready=data/"Library/Caches"/(ticket+".ready")
+    token="|".join((ticket,route,theme,scheme))
+    try:
+        index=wait_marker(ready,token)
+        run("xcrun","simctl","io",device,"screenshot","--type=png",target,output=True,timeout=12)
+        wait_marker(ready,token,index,timeout=6)
+    finally:
+        run("xcrun","simctl","terminate",device,BUNDLE,output=True,timeout=30)
+
+def png(path,inspector):
+    require(path.is_file() and not path.is_symlink() and 2048<path.stat().st_size<=12*1024*1024,
+            "invalid PNG length")
+    data=path.read_bytes()
+    require(data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR") and data.endswith(b"IEND\xaeB\x60\x82"),
+            "invalid screenshot format")
+    stats=json.loads(run(inspector,path,output=True,timeout=20))
+    require((stats["width"],stats["height"])==struct.unpack(">II",data[16:24]),"PNG dimensions mismatch")
+    require(stats["width"]>=640 and stats["height"]>=900 and stats["variance"]>=45,"blank preview")
+    return data,stats
+
+def package(frames,revision):
+    require(1<=len(frames)<=2*len(PLAN),"missing previews")
+    out=io.BytesIO()
+    seen=set()
+    pairs=set()
+    rows=[]
+    with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_STORED) as z:
+        for family,number,data,stats in frames:
+            require(family in ["phone","pad"] and 1<=number<=len(PLAN),"unexpected frame")
+            require((family,number) not in pairs, "duplicate slot")
+            pairs.add((family,number))
+            route,theme,scheme=PLAN[number-1]
+            digest=hashlib.sha256(data).hexdigest()
+            require(digest not in seen, "duplicate screenshot")
+            seen.add(digest)
+            name=f"{family}-{number:02d}.png"
+            rows.append(dict(file=name, family=family, route=route, theme=theme, scheme=scheme,
+                             width=stats["width"], height=stats["height"], sha256=digest))
+            z.writestr(name,data)
+        z.writestr("manifest.json",json.dumps(dict(version=1,source=revision,synthetic=True,frames=rows),sort_keys=True))
+    return out.getvalue()
+
+def pack(frames,output):
+    commit=os.environ.get("GITHUB_SHA","local")
+    require(commit=="local" or (len(commit)==40 and all(c in "0123456789abcdef" for c in commit)), "revision format")
+    payload=package(frames,commit)
+    subprocess.run(["node",QA/"seal.cjs",output],env=gate.ENV,input=payload,stdout=subprocess.DEVNULL,
+                   check=True,timeout=60)
+    print("Encrypted simulator previews:",len(frames))
+
+def capture(app,root,inspector,output):
+    frames=[]
+    errors=0
+    inventory=list(gate.devices())
+    require({v[0] for v in inventory}=={"phone","pad"},"missing family")
+    try:
+        for family,runtime,options in inventory:
+            # Prefer a device with the same screen class as a current Pro Max for previews.
+            if family=="phone":
+                options=sorted(options,key=lambda pair:0 if "Pro Max" in pair[1] else 1)
+            udid=gate.create_device(family,runtime,options)
+            try:
+                run("xcrun","simctl","boot",udid)
+                run("xcrun","simctl","bootstatus",udid,"-b",timeout=300)
+                run("xcrun","simctl","ui",udid,"content_size","large")
+                run("xcrun","simctl","install",udid,app)
+                compare={}
+                for n,plan in enumerate(PLAN,1):
+                    target=root/(str(uuid.uuid4())+".png")
+                    try:
+                        shot(udid,plan,target)
+                        data,stats=png(target,inspector)
+                        require(not any(data==x[2] for x in frames),"repeat")
+                        if n==1: compare["light"]=stats["mean"]
+                        if n==2 and "light" in compare:
+                            require(compare["light"]-stats["mean"]>35,"theme did not change")
+                        frames.append((family,n,data,stats))
+                        print("Verified",family,n,stats["width"],stats["height"])
+                    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as err:
+                        errors+=1
+                        print("Preview failed",family,n,type(err).__name__)
+            finally:
+                subprocess.run(["xcrun","simctl","shutdown",udid],env=gate.ENV,check=False,timeout=90)
+                run("xcrun","simctl","delete",udid)
+    finally:
+        if frames: pack(frames,output)
+    require(not errors and len(frames)==len(PLAN)*2,"incomplete simulator preview set")
+
+def main():
+    require(sys.platform=="darwin","requires macOS and Xcode")
+    require(len(sys.argv)==3,"supply project and new packet destination")
+    require(shutil.which("node"), "node unavailable")
+    source=Path(sys.argv[1]).resolve()
+    output=Path(sys.argv[2]).resolve()
+    require(output.name=="preview.sealed.json" and not output.exists() and output.parent.is_dir(),
+            "choose a new destination")
+    if os.environ.get("CI"):
+        require(output.parent==Path(os.environ["RUNNER_TEMP"]).resolve(),"unexpected export location")
+    with tempfile.TemporaryDirectory(prefix="vd-qa-preview-") as work:
+        root=Path(work)
+        sdk=run("xcrun","--sdk","iphoneos","--show-sdk-version",output=True).strip()
+        require(int(sdk.split(".")[0])>=26,"iOS SDK 26 or higher is required")
+        app=root/"Device"
+        gate.source_copy(source,app)
+        gate.build(app,root/"DeviceDD")
+        project=root/"Simulator"
+        gate.source_copy(source,project)
+        instrument(project)
+        gate.generate(project)
+        dd=root/"SimDD"
+        run("xcodebuild","-quiet","-project","Vdvoem.xcodeproj","-scheme","VdvoemAudit",
+            "-configuration","Debug","-destination","generic/platform=iOS Simulator","-derivedDataPath",dd,
+            "-disableAutomaticPackageResolution","-skipPackageUpdates","SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG",
+            *gate.NOSIGN,"build",cwd=project,timeout=900)
+        inspector=root/"image-audit"
+        run("xcrun","--sdk","macosx","swiftc",QA/"ImageAudit.swift","-o",inspector,timeout=180)
+        capture(dd/"Build/Products/Debug-iphonesimulator/Vdvoem.app",root,inspector,output)
+
+if __name__=="__main__":
+    main()

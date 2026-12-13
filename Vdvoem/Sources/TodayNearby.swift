@@ -50,7 +50,6 @@ struct TodayNearby: View {
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             hugged = false
         }
-        .accessibilityIdentifier("today.nearby")
     }
 
     private var postcard: some View {
@@ -134,7 +133,7 @@ struct TodayNearby: View {
             : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             if showConnect {
-                NavigationLink { SettingsView() } label: {
+                NavigationLink { pairDetails } label: {
                     actionTitle(sync.isPaired ? "Пригласить в пару" : "Подключить пару", "person.2", primary: true)
                 }
             } else {
@@ -205,13 +204,28 @@ struct TodayNearby: View {
         .background(pal.card, in: surface)
     }
 
+    private var pairDetails: some View {
+        Screen {
+            PairPanel()
+            AccountPanel()
+        }
+        .navigationTitle("Пара и связь")
+    }
+
+    private var connectionLabel: String {
+        if sync.syncNotice != nil || sync.checkpoint?.conflicts.isEmpty == false || sync.checkpoint?.pending.isEmpty == false {
+            return sync.statusText
+        }
+        return sync.status == .live ? "Синхронизация подключена" : sync.statusText
+    }
+
     @ViewBuilder private var syncNote: some View {
         if Demo.screen != nil {
             Label("Демо · без отправки", systemImage: "eye")
                 .font(.footnote).foregroundStyle(pal.muted)
         } else {
-            NavigationLink { SettingsView() } label: {
-                Label(sync.status == .live ? "Синхронизация подключена" : sync.statusText,
+            NavigationLink { pairDetails } label: {
+                Label(connectionLabel,
                       systemImage: sync.status == .offline ? "icloud.slash" : "arrow.triangle.2.circlepath")
                     .font(.footnote).foregroundStyle(pal.muted)
                     .fixedSize(horizontal: false, vertical: true)

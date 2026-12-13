@@ -343,6 +343,9 @@ struct AppearanceView: View {
     @State private var iconError: String?
     @AppStorage(TodayStyle.key) private var todayStyle = TodayStyle.nearby.rawValue
     @State private var confirmReset = false
+    @State private var wholeStyle = false
+    @State private var undoTheme: VDThemeUndo?
+    @Environment(\.colorScheme) private var colorScheme
     @State private var changingIcon = false
     @Environment(\.dynamicTypeSize) private var type
 
@@ -350,25 +353,10 @@ struct AppearanceView: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(spacing: 16) {
-                section("Предпросмотр тем") {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 14) { ForEach(ThemeDef.all) { t in ThemePreviewCard(def: t) } }
-                            .scrollTargetLayout()
-                            .padding(.vertical, 6)
-                    }.scrollIndicators(.hidden)
-                    .scrollTargetBehavior(.viewAligned)
-                }
+                themeChooser
                 LivePreview()
                 section("Экран «Сегодня»") {
                     TodayStylePicker(selection: $todayStyle)
-                }
-                section("Тема") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 145 : 78), spacing: 10)], spacing: 14) {
-                        ForEach(ThemeDef.all) { t in themeTile(t) }
-                    }
-                    Picker("Режим", selection: $store.data.profile.theme) {
-                        ForEach(ThemeMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.modifier(AppearanceChoiceStyle())
                 }
                 section("Цвета пары") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 145 : 88), spacing: 10)], spacing: 10) {
@@ -384,8 +372,8 @@ struct AppearanceView: View {
                 }
                 section("Фон") {
                     choice([("Тон", "circle.lefthalf.filled"), ("Аврора", "wind"), ("Однотонный", "square.fill")], $store.data.profile.bgStyle)
-                    Text("«Тон» — мягкий оттенок темы сверху. «Аврора» — два пятна, которые медленно плывут за карточками.").font(.caption).foregroundStyle(.secondary)
-                    Text("Узор").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.top, 4)
+                    Text("«Тон» — мягкий оттенок темы сверху. «Аврора» — два пятна, которые медленно плывут за карточками.").font(.caption).foregroundStyle(Pal.muted)
+                    Text("Узор").font(.subheadline.weight(.medium)).foregroundStyle(Pal.muted).padding(.top, 4)
                     HStack(spacing: 0) {
                         ForEach(0..<4, id: \.self) { k in patternDot(k).frame(maxWidth: .infinity) }
                     }
@@ -404,7 +392,7 @@ struct AppearanceView: View {
                         }
                     }
                     Text("Применяется к нижней панели, плиткам «Ещё» и спискам функций.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Pal.muted)
                 }
                 section("Карточки") {
                     choice([("Мягкие", "rectangle.fill"), ("Плоские", "rectangle"), ("Контур", "rectangle.dashed")], $store.data.profile.cardStyle)
@@ -414,7 +402,7 @@ struct AppearanceView: View {
                         ForEach(0..<3, id: \.self) { glassTile($0) }
                     }
                     Text("Прозрачное — фон просвечивает. Матовое — плотнее, текст читается лучше. Цветное — стекло в цвете вашей пары. Работает в карточках, нижней панели и поле ввода.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Pal.muted)
                 }
                 section("Обои чата") {
                     ScrollView(.horizontal) {
@@ -440,7 +428,7 @@ struct AppearanceView: View {
                         HStack {
                             Text("Скругление").font(.subheadline)
                             Spacer()
-                            Text("\(Int(store.radius)) пт").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            Text("\(Int(store.radius)) пт").font(.subheadline.monospacedDigit()).foregroundStyle(Pal.muted)
                         }
                         Slider(value: Binding(get: { Double(store.radius) }, set: { store.setRadius($0) }), in: 0...30, step: 1,
                                onEditingChanged: { editing in if !editing { store.commitRadius() } })
@@ -464,6 +452,8 @@ struct AppearanceView: View {
                 Button("Сбросить") { confirmReset = true }
                     .confirmationDialog("Вернуть стандартное оформление?", isPresented: $confirmReset, titleVisibility: .visible) {
                         Button("Сбросить оформление", role: .destructive) {
+                            undoTheme = nil
+                            wholeStyle = false
                             store.resetAppearance()
                             todayStyle = TodayStyle.nearby.rawValue
                         }
@@ -534,7 +524,8 @@ struct AppearanceView: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Pal.ink2)
+                .accessibilityAddTraits(.isHeader)
             c()
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).card()
@@ -579,11 +570,71 @@ struct AppearanceView: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// По умолчанию меняется только палитра поверхностей. Режим полного пресета
+    /// действует лишь пока открыт экран, чтобы следующий выбор снова был безопасным.
+    private var themeChooser: some View {
+        section("Тема") {
+            Picker("При выборе темы", selection: $wholeStyle) {
+                Text("Только палитра").tag(false)
+                Text("Весь стиль").tag(true)
+            }
+            .modifier(AppearanceChoiceStyle())
+            .accessibilityIdentifier("appearance.scope")
+            if wholeStyle {
+                Text("Изменятся и цвета пары, шрифт, фон, карточки и иконки разделов. Некоторые стили включают тёмный режим.")
+                    .font(.footnote).foregroundStyle(Pal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 14) {
+                        ForEach(ThemeDef.all) { theme in
+                            ThemePreviewCard(def: theme) { chooseTheme(theme, wholeStyle: true) }
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.vertical, 6)
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned)
+            } else {
+                Text("Меняются только оттенки фона и карточек. Цвета пары и остальные настройки сохранятся.")
+                    .font(.footnote).foregroundStyle(Pal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 145 : 78), spacing: 10)], spacing: 14) {
+                    ForEach(ThemeDef.all) { t in themeTile(t) }
+                }
+            }
+            Picker("Режим", selection: $store.data.profile.theme) {
+                ForEach(ThemeMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .modifier(AppearanceChoiceStyle())
+            if let original = undoTheme?.restorePoint(for: VDThemeSelection(store.p)) {
+                Button {
+                    guard undoTheme?.restorePoint(for: VDThemeSelection(store.p)) == original else { return }
+                    store.applySelection(original)
+                    undoTheme = nil
+                } label: {
+                    Label("Вернуть, как было", systemImage: "arrow.uturn.backward")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("appearance.revertTheme")
+                .accessibilityHint("Вернуть оформление, которое было до примерки тем")
+            }
+        }
+    }
+
+    private func chooseTheme(_ theme: ThemeDef, wholeStyle: Bool) {
+        let before = VDThemeSelection(store.p)
+        let after = before.choosing(theme, wholeStyle: wholeStyle)
+        guard before != after else { return }
+        undoTheme = VDThemeUndo(before: before, after: after, continuing: undoTheme)
+        store.applySelection(after)
+    }
+
     private func themeTile(_ t: ThemeDef) -> some View {
         let on = store.p.themeID == t.id
-        let dark = ThemeLook.of(t.id).mode == .dark
+        let dark = colorScheme == .dark
         return Button {
-            store.applyPreset(t)
+            chooseTheme(t, wholeStyle: false)
         } label: {
             VStack(spacing: 6) {
                 ZStack {
@@ -695,7 +746,7 @@ struct LivePreview: View {
                         .frame(width: 42, height: 42).background(Color(hex: "E8590C").opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Готовлю").font(.headline)
-                        Text("\(store.name(.partner)) · 10 мин назад").font(.caption).foregroundStyle(.secondary)
+                        Text("\(store.name(.partner)) · 10 мин назад").font(.caption).foregroundStyle(Pal.muted)
                     }
                     Spacer()
                 }
@@ -714,7 +765,7 @@ struct LivePreview: View {
                 HStack(spacing: 8) {
                     Label("Чат", systemImage: "bubble.left.fill").font(.caption.weight(.medium)).foregroundStyle(store.meColor.onAccent)
                         .padding(.horizontal, 12).frame(height: 36).background(store.meColor, in: Capsule())
-                    ForEach(["heart", "photo", "map"], id: \.self) { Image(systemName: $0).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
+                    ForEach(["heart", "photo", "map"], id: \.self) { Image(systemName: $0).foregroundStyle(Pal.muted).frame(maxWidth: .infinity) }
                 }
                 .padding(5).background(Pal.card, in: Capsule())
             }

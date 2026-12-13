@@ -42,6 +42,67 @@ struct ThemeLook {
     }
 }
 
+/// Откат примерки не содержит личных записей и не заменяет весь профиль.
+struct VDThemeSelection: Equatable {
+    var id: String
+    var myHex, partnerHex: String
+    var mode: ThemeMode
+    var design: DesignStyle
+    var radius: Double
+    var iconStyle, pattern, card, background: Int
+
+    init(_ p: Profile) {
+        id = p.themeID
+        myHex = p.myHex; partnerHex = p.partnerHex
+        mode = p.theme
+        design = p.design; radius = p.radius
+        iconStyle = p.iconStyle; pattern = p.bgPattern
+        card = p.cardStyle; background = p.bgStyle
+    }
+
+    func choosing(_ theme: ThemeDef, wholeStyle: Bool) -> Self {
+        var next = self
+        next.id = theme.id
+        guard wholeStyle else { return next }
+        let look = ThemeLook.of(theme.id)
+        next.iconStyle = look.icon
+        next.design = look.font
+        next.radius = look.radius
+        next.pattern = look.pattern
+        next.card = look.card ?? 0
+        next.background = look.bg ?? 0
+        if let pair = look.pair { next.myHex = pair.0; next.partnerHex = pair.1 }
+        if let forced = look.mode { next.mode = forced }
+        return next
+    }
+
+    func writing(to current: Profile) -> Profile {
+        var p = current
+        p.themeID = id
+        p.myHex = myHex; p.partnerHex = partnerHex
+        p.theme = mode
+        p.design = design; p.radius = radius
+        p.iconStyle = iconStyle; p.bgPattern = pattern
+        p.cardStyle = card; p.bgStyle = background
+        return p
+    }
+}
+
+struct VDThemeUndo {
+    let initial: VDThemeSelection
+    let latest: VDThemeSelection
+
+    init(before: VDThemeSelection, after: VDThemeSelection, continuing previous: Self?) {
+        if let previous, previous.latest == before { initial = previous.initial }
+        else { initial = before }
+        latest = after
+    }
+
+    func restorePoint(for current: VDThemeSelection) -> VDThemeSelection? {
+        current == latest && current != initial ? initial : nil
+    }
+}
+
 // MARK: - Действия хранилища (оформление)
 
 extension Store {
@@ -51,24 +112,11 @@ extension Store {
     private static let selectionGen = UISelectionFeedbackGenerator()
     private static let edgeGen = UIImpactFeedbackGenerator(style: .medium)
 
-    /// Выбор готовой темы: фон, иконки, шрифт, скругление и узор переодеваются разом.
-    func applyPreset(_ t: ThemeDef) {
-        guard t.id != p.themeID else { return }
-        let look = ThemeLook.of(t.id)
-        let prev = ThemeLook.of(p.themeID)
-        var pr = data.profile
-        pr.themeID = t.id
-        pr.iconStyle = look.icon
-        pr.design = look.font
-        pr.radius = look.radius
-        pr.bgPattern = look.pattern
-        // «Миры» меняют ещё и карточки с фоном; обычные темы возвращают их к стандарту, только если до этого был «мир»
-        if look.card != nil || prev.card != nil { pr.cardStyle = look.card ?? 0 }
-        if look.bg != nil || prev.bg != nil { pr.bgStyle = look.bg ?? 0 }
-        if let pair = look.pair { pr.myHex = pair.0; pr.partnerHex = pair.1 }
-        if let m = look.mode { pr.theme = m } else if prev.mode != nil { pr.theme = .system }
+    func applySelection(_ look: VDThemeSelection) {
+        guard look != VDThemeSelection(p) else { return }
+        let updated = look.writing(to: p)
         liveRadius = nil
-        withAnimation(Store.spring) { data.profile = pr }
+        withAnimation(Store.spring) { data.profile = updated }
         hapticOK()
         glassSound()
     }
@@ -324,7 +372,7 @@ struct TabGlyph: View {
     let dark: Bool
 
     private var idle: Color {
-        Color(UIColor.secondaryLabel.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)))
+        Color(UIColor(Pal.faint).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)))
     }
 
     var body: some View {
@@ -580,7 +628,7 @@ struct GlassDock: View {
                          style: st, selected: true, dark: scheme == .dark)
                     .scaleEffect(0.85).frame(width: 34)
                 Text(shortName(t)).font(.system(size: 13, weight: .semibold)).foregroundStyle(labelColor).lineLimit(1)
-                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundStyle(Pal.muted)
             }
             .frame(width: compactWidth, height: height)
             .contentShape(Rectangle())
@@ -597,7 +645,7 @@ struct GlassDock: View {
             store.setBar(live.compactMap { t in Module(rawValue: t.id) })
         } label: {
             HStack(spacing: 8) {
-                Text("Перетащите значки").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Перетащите значки").font(.footnote).foregroundStyle(Pal.muted).fixedSize(horizontal: false, vertical: true)
                 Text("Готово").font(.footnote.weight(.semibold)).foregroundStyle(labelColor)
             }
             .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 44)
@@ -655,7 +703,7 @@ struct GlassDock: View {
                      style: st, selected: on || dock.editing, dark: scheme == .dark)
                 .scaleEffect(on ? 0.94 : 0.86)
             Text(shortName(t)).font(.system(size: itemW >= 68 ? 11 : 10, weight: on ? .semibold : .medium))
-                .foregroundStyle(on ? labelColor : Color.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                .foregroundStyle(on ? labelColor : Pal.faint).lineLimit(1).minimumScaleFactor(0.85)
         }
         .frame(width: itemW, height: height)
         .contentShape(Rectangle())
@@ -766,11 +814,12 @@ struct PatternOverlay: View {
 
 // MARK: - Карточка-миниатюра темы (карусель)
 
-/// Все карточки одного размера и с одним скруглением — оно берётся из слайдера, поэтому карусель живо реагирует на него.
+/// Вид карточки заранее показывает шрифт, акценты и форму полного пресета.
 struct ThemePreviewCard: View {
     @EnvironmentObject var store: Store
     @Environment(\.colorScheme) private var scheme
     let def: ThemeDef
+    let choose: () -> Void
 
     private let tiles: [(String, String)] = [
         ("bubble.left.and.bubble.right", "8EC5FF"), ("safari", "FFB38A"),
@@ -786,11 +835,12 @@ struct ThemePreviewCard: View {
         let accent = look.pair.map { Color(hex: $0.0) } ?? store.meColor
         let accent2 = look.pair.map { Color(hex: $0.1) } ?? store.partnerColor
         let ink: Color = dark ? .white : Color(hex: "1B1B1F")
-        let on = def.id == store.p.themeID
-        let outer = store.radius + 4
-        let inner = store.radius * 0.5
+        let current = VDThemeSelection(store.p)
+        let on = current.choosing(def, wholeStyle: true) == current
+        let outer = CGFloat(look.radius) + 4
+        let inner = CGFloat(look.radius) * 0.5
 
-        Button { store.applyPreset(def) } label: {
+        Button(action: choose) {
             VStack(spacing: 8) {
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: outer, style: .continuous)
@@ -823,8 +873,14 @@ struct ThemePreviewCard: View {
                 .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
 
                 Text(def.title).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 128)
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(def.title)
+        .accessibilityHint("Применить весь стиль")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

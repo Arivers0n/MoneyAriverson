@@ -14,12 +14,8 @@ struct MoviesView: View {
 
     private func owner(for tab: Int) -> Who? { tab == 0 ? .me : (tab == 1 ? .partner : nil) }
 
-    private var items: [MovieItem] {
-        let o = owner(for: tab)
-        return store.data.movies.filter { $0.owner == o }
-    }
-
     var body: some View {
+        let sections = VDHistoryIndex.movies(store.data.movies, owner: owner(for: tab))
         Screen {
             Picker("Список", selection: $tab.animation(Motion.spring)) {
                 Text(store.name(.me)).tag(0)
@@ -29,33 +25,38 @@ struct MoviesView: View {
             .pickerStyle(.segmented)
             .padding(.top, 4)
 
-            stats
+            stats(sections)
 
-            if items.isEmpty {
+            if sections.allSatisfy({ $0.isEmpty }) {
                 EmptyState(icon: "film", title: tab == 2 ? "Общий список пуст" : "Здесь пока пусто",
                            text: tab == 2 ? "Добавьте то, что хотите посмотреть вдвоём, и отмечайте просмотренное."
                                           : "Записывайте, что хочется посмотреть и что уже видели.",
                            action: "Добавить", onTap: { editing = MovieItem(title: "", owner: owner(for: tab)) })
             }
-            ForEach(0..<3, id: \.self) { i in
-                let st = [1, 0, 2][i]          // сначала «смотрю», потом «хочу», потом «посмотрел»
-                let list = items.filter { $0.state == st }.sorted { $0.date > $1.date }
-                if !list.isEmpty {
-                    SectionTitle("\(movieStates[st]) · \(list.count)", color: [Color.orange, store.meColor, Color.green][i])
-                    ForEach(list) { m in row(m) }
+            LazyVStack(spacing: 12) {
+                ForEach([1, 0, 2], id: \.self) { state in
+                    let list = sections[state]
+                    if !list.isEmpty {
+                        Section {
+                            ForEach(list) { m in row(m) }
+                        } header: {
+                            SectionTitle("\(movieStates[state]) · \(list.count)",
+                                         color: [store.meColor, Color.orange, Color.green][state])
+                        }
+                    }
                 }
             }
         }
         .navigationTitle("Фильмы")
         .pairToolbar(scope: false, add: { editing = MovieItem(title: "", owner: owner(for: tab)) })
         .sheet(item: $editing) { m in MovieSheet(item: m) }
-        .animation(Motion.spring, value: store.data.movies)
+        .animation(Motion.spring, value: sections.map(\.count))
     }
 
-    private var stats: some View {
-        let seen = items.filter { $0.state == 2 }.count
-        let now = items.filter { $0.state == 1 }.count
-        let want = items.filter { $0.state == 0 }.count
+    private func stats(_ sections: [[MovieItem]]) -> some View {
+        let seen = sections[2].count
+        let now = sections[1].count
+        let want = sections[0].count
         return HStack(spacing: 8) {
             stat("\(seen)", "посмотрено")
             stat("\(now)", "смотрим")
@@ -72,44 +73,54 @@ struct MoviesView: View {
     }
 
     private func row(_ m: MovieItem) -> some View {
-        Button { editing = m } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Text(movieEmoji[min(m.kind, 3)]).font(.system(size: 28))
-                    .frame(width: 44, height: 44)
-                    .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(m.title).font(.body.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
-                    HStack(spacing: 6) {
-                        Chip(text: movieKinds[min(m.kind, 3)])
-                        if !m.year.isEmpty { Chip(text: m.year) }
+        HStack(alignment: .top, spacing: 6) {
+            Button { editing = m } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Text(movieEmoji[m.kind]).font(.system(size: 28))
+                        .frame(width: 44, height: 44)
+                        .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(m.title).font(.body.weight(.semibold))
+                            .foregroundStyle(.primary).multilineTextAlignment(.leading)
+                        Text([movieKinds[m.kind], m.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                         if m.rating > 0 {
                             Text(String(repeating: "★", count: m.rating)).font(.caption).foregroundStyle(.orange)
+                                .accessibilityLabel("Оценка \(m.rating) из 5")
                         }
+                        if !m.progress.isEmpty && m.state == 1 {
+                            Text(m.progress).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if !m.note.isEmpty { Text(m.note).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                     }
-                    if !m.progress.isEmpty && m.state == 1 {
-                        Text(m.progress).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !m.note.isEmpty { Text(m.note).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-                Menu {
-                    ForEach(0..<3, id: \.self) { s in
-                        Button(movieStates[s], systemImage: m.state == s ? "checkmark" : "circle") { setState(m, s) }
-                    }
-                    Button("Удалить", systemImage: "trash", role: .destructive) {
-                        store.data.movies.removeAll { $0.id == m.id }
-                    }
-                } label: { Image(systemName: "ellipsis").padding(8).foregroundStyle(.secondary) }
+                .contentShape(Rectangle())
             }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading).card()
+            .buttonStyle(PressStyle())
+            Menu {
+                ForEach(0..<3, id: \.self) { s in
+                    Button(movieStates[s], systemImage: m.state == s ? "checkmark" : "circle") { setState(m, s) }
+                }
+                Button("Удалить", systemImage: "trash", role: .destructive) {
+                    store.data.movies.removeAll { $0.id == m.id }
+                }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Действия: \(m.title)")
         }
-        .buttonStyle(PressStyle())
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading).card()
     }
 
     private func setState(_ m: MovieItem, _ s: Int) {
         guard let i = store.data.movies.firstIndex(where: { $0.id == m.id }) else { return }
-        store.data.movies[i].state = s
-        store.data.movies[i].date = Date()
+        guard store.data.movies[i].state != s else { return }
+        var changed = store.data.movies[i]
+        changed.state = s
+        changed.date = Date()
+        store.data.movies[i] = changed
         store.tap()
         if s == 2 { store.success() }
     }
@@ -117,6 +128,7 @@ struct MoviesView: View {
 
 struct MovieSheet: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
     @State var item: MovieItem
     /// 0 — я, 1 — партнёр, 2 — вместе
     @State private var who: Int
@@ -171,6 +183,7 @@ struct MovieSheet: View {
                     Button("Удалить", role: .destructive) {
                         let id = item.id
                         store.data.movies.removeAll { $0.id == id }
+                        dismiss()
                     }
                 }
             }

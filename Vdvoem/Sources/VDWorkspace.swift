@@ -120,6 +120,7 @@ struct VDSidebar: View {
         .buttonStyle(PressStyle())
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: selected)
         .accessibilityLabel(tab.title)
+        .accessibilityIdentifier("tab." + tab.id)
         .accessibilityAddTraits(active ? .isSelected : [])
         .help(tab.title)
     }
