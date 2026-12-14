@@ -878,6 +878,7 @@ struct ThemePreviewCard: View {
     @Environment(\.colorScheme) private var scheme
     let def: ThemeDef
     let choose: () -> Void
+    @ScaledMetric(relativeTo: .callout) private var previewWidth: CGFloat = 128
 
     private let tiles: [(String, String)] = [
         ("bubble.left.and.bubble.right", "8EC5FF"), ("safari", "FFB38A"),
@@ -897,43 +898,44 @@ struct ThemePreviewCard: View {
         let on = current.choosing(def, wholeStyle: true) == current
         let outer = CGFloat(look.radius) + 4
         let inner = CGFloat(look.radius) * 0.5
+        let width = min(210, max(128, previewWidth))
+        let shape = RoundedRectangle(cornerRadius: outer, style: .continuous)
 
         Button(action: choose) {
             VStack(spacing: 8) {
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: outer, style: .continuous)
-                        .fill(LinearGradient(colors: [top, bg], startPoint: .top, endPoint: .bottom))
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Ещё").font(.system(size: 16, weight: .medium, design: look.font.design)).foregroundStyle(ink)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
-                            ForEach(tiles, id: \.0) { t in
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: inner, style: .continuous).fill(card)
-                                    ArtIcon(symbol: t.0, color: Color(hex: t.1), size: 13, style: look.icon, accent: look.icon == 0 ? accent : accent2)
-                                }
-                                .frame(height: 46)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Ещё").font(.system(.callout, design: look.font.design, weight: .medium))
+                        .foregroundStyle(ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
+                        ForEach(tiles, id: \.0) { t in
+                            ZStack {
+                                RoundedRectangle(cornerRadius: inner, style: .continuous).fill(card)
+                                ArtIcon(symbol: t.0, color: Color(hex: t.1), size: 13, style: look.icon, accent: look.icon == 0 ? accent : accent2)
                             }
+                            .frame(height: 46)
                         }
-                        Spacer(minLength: 0)
-                        HStack(spacing: 10) {
-                            ForEach(0..<4, id: \.self) { i in
-                                Circle().fill(i == 0 ? accent : ink.opacity(0.3)).frame(width: 7, height: 7)
-                            }
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 8)
-                        .background(card, in: Capsule())
                     }
-                    .padding(10)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 10) {
+                        ForEach(0..<4, id: \.self) { i in
+                            Circle().fill(i == 0 ? accent : ink.opacity(0.3)).frame(width: 7, height: 7)
+                        }
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .background(card, in: Capsule())
                 }
-                .frame(width: 128, height: 196)
-                .overlay(RoundedRectangle(cornerRadius: outer, style: .continuous)
-                    .strokeBorder(accent, lineWidth: on ? 2 : 0))
+                .padding(10)
+                .frame(width: width)
+                .frame(minHeight: 196, alignment: .topLeading)
+                .background(LinearGradient(colors: [top, bg], startPoint: .top, endPoint: .bottom), in: shape)
+                .overlay(shape.strokeBorder(ink, lineWidth: on ? 2.5 : 0.75))
                 .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
 
-                Text(def.title).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
+                Text(def.title).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(Pal.ink)
+                    .lineLimit(nil).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 128)
+                    .frame(width: width)
             }
         }
         .buttonStyle(.plain)

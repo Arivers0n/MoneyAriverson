@@ -161,6 +161,27 @@ enum DailyAnswerPolicy {
 
 // MARK: - Тест на совместимость
 
+private struct CompatibilityPercent: View {
+    let percent: Int
+    @ScaledMetric private var fontSize: CGFloat
+    private let design: Font.Design
+
+    init(_ percent: Int, size: CGFloat, design: Font.Design = .default) {
+        self.percent = percent
+        _fontSize = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle)
+        self.design = design
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text("\(percent)%").font(.system(size: fontSize, weight: .semibold, design: design)).fixedSize()
+            Text("\(percent)%").font(.system(.largeTitle, design: design, weight: .semibold)).fixedSize()
+            Text("\(percent)%").font(.system(.title2, design: design, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 private struct CQ { let q: String; let a: [String] }
 private let compatQuestions: [CQ] = [
     CQ(q: "Идеальный вечер пятницы", a: ["Дома с фильмом", "Ресторан или бар", "Прогулка", "Гости"]),
@@ -210,7 +231,8 @@ struct LocalCompatView: View {
         let w: Who = phase == 1 ? .me : .partner
         return VStack(spacing: 12) {
             Text("\(store.name(w)) · вопрос \(q + 1) из \(compatQuestions.count)")
-                .font(.caption.weight(.semibold)).foregroundStyle(store.color(w))
+                .font(.caption.weight(.semibold)).foregroundStyle(w == .me ? Pal.meText : Pal.partnerText)
+                .fixedSize(horizontal: false, vertical: true)
             Text(item.q).font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
             ForEach(item.a.indices, id: \.self) { i in
                 Button { pick(i) } label: {
@@ -226,7 +248,7 @@ struct LocalCompatView: View {
         let same = zip(mine, theirs).filter { $0.0 == $0.1 }.count
         let pct = same * 100 / compatQuestions.count
         return VStack(spacing: 14) {
-            Text("\(pct)%").font(.system(size: 72, weight: .semibold)).padding(.top, 30)
+            CompatibilityPercent(pct, size: 72).padding(.top, 30)
             Text(pct >= 70 ? "Вы на одной волне" : (pct >= 40 ? "Отличный баланс — есть о чём поговорить" : "Противоположности притягиваются"))
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             ForEach(compatQuestions.indices, id: \.self) { i in
@@ -234,7 +256,8 @@ struct LocalCompatView: View {
                     Text(compatQuestions[i].q).font(.subheadline)
                     Spacer()
                     Image(systemName: mine[i] == theirs[i] ? "checkmark.circle.fill" : "xmark.circle")
-                        .foregroundStyle(mine[i] == theirs[i] ? Color.green : Color.secondary)
+                        .foregroundStyle(mine[i] == theirs[i] ? Pal.positive : Pal.muted)
+                        .accessibilityLabel(mine[i] == theirs[i] ? "Ответы совпали" : "Разные ответы")
                 }
                 .padding(12).card()
             }
@@ -294,6 +317,7 @@ private struct VDCompatScore {
 
 struct PairCompatView: View {
     @VDMotionActive private var motionActive
+    @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var store: Store
     @State private var q = 0
     @State private var picks: [Int] = []
@@ -352,8 +376,9 @@ struct PairCompatView: View {
         return VStack(spacing: 12) {
             HStack {
                 Text("Раунд \(r) · вопрос \(q + 1) из \(compatQuestions.count)")
-                    .font(.caption.weight(.semibold)).foregroundStyle(store.meColor)
-                Spacer()
+                    .font(.caption.weight(.semibold)).foregroundStyle(Pal.meText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
             ProgressView(value: Double(q), total: Double(compatQuestions.count)).tint(store.meColor)
             Text(item.q).font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
@@ -426,9 +451,11 @@ struct PairCompatView: View {
                 Circle().trim(from: 0, to: revealed || !motionActive ? CGFloat(pct) / 100 : 0)
                     .stroke(AngularGradient(colors: [store.meColor, store.partnerColor], center: .center), style: StrokeStyle(lineWidth: 14, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Text("\(pct)%").font(.system(size: 52, weight: .semibold, design: .rounded)).contentTransition(.numericText())
+                CompatibilityPercent(pct, size: 52, design: .rounded)
+                    .padding(14).contentTransition(.numericText())
             }
-            .frame(width: 180, height: 180).padding(.top, 20)
+            .frame(width: type.isAccessibilitySize ? 236 : 180, height: type.isAccessibilitySize ? 236 : 180)
+            .padding(.top, 20)
             .onAppear { withAnimation(motionActive ? .easeOut(duration: 0.6) : nil) { revealed = true } }
             Text(pct >= 70 ? "Вы на одной волне" : (pct >= 40 ? "Отличный баланс — есть о чём поговорить" : "Противоположности притягиваются"))
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
@@ -438,10 +465,12 @@ struct PairCompatView: View {
                         Text(row.question).font(.subheadline.weight(.semibold))
                         Spacer()
                         Image(systemName: row.same ? "checkmark.circle.fill" : "xmark.circle")
-                            .foregroundStyle(row.same ? Color.green : Color.secondary)
+                            .foregroundStyle(row.same ? Pal.positive : Pal.muted)
+                            .accessibilityLabel(row.same ? "Ответы совпали" : "Разные ответы")
                     }
                     Text("\(store.name(.me)): \(row.mine)  ·  \(store.name(.partner)): \(row.theirs)")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Pal.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading).card()
             }
@@ -748,6 +777,14 @@ struct AddGiftSheet: View {
 
 struct DaysView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 72
+
+    private var milestoneLayout: AnyLayout {
+        type >= .xLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
 
     var body: some View {
         let c = Calendar.current
@@ -755,9 +792,15 @@ struct DaysView: View {
         let milestones = [100, 200, 365, 500, 730, 1000, 1500, 2000, 3000, 3650]
         Screen {
             VStack(spacing: 6) {
-                Text("\(store.daysTogether)").font(.system(size: 72, weight: .semibold))
-                Text("дней вместе").foregroundStyle(.secondary)
-                Text("\(comps.year ?? 0) г. \(comps.month ?? 0) мес. \(comps.day ?? 0) дн.").font(.footnote.monospaced()).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    Text("\(store.daysTogether)").font(.system(size: numberSize, weight: .semibold)).fixedSize()
+                    Text("\(store.daysTogether)").font(.largeTitle.bold()).fixedSize()
+                    Text("\(store.daysTogether)").font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("дней вместе").foregroundStyle(Pal.ink2)
+                Text("\(comps.year ?? 0) г. \(comps.month ?? 0) мес. \(comps.day ?? 0) дн.")
+                    .font(.footnote.monospaced()).foregroundStyle(Pal.muted)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity).padding(24).card()
 
@@ -765,14 +808,19 @@ struct DaysView: View {
             ForEach(milestones, id: \.self) { m in
                 let date = c.date(byAdding: .day, value: m, to: store.p.start) ?? Date()
                 let left = m - store.daysTogether
-                HStack {
+                milestoneLayout {
                     Text("\(m) дней").font(.body.weight(.semibold))
-                    Spacer()
+                        .foregroundStyle(left > 0 ? Pal.ink : Pal.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if type < .xLarge { Spacer(minLength: 0) }
                     Text(left > 0 ? "через \(left) дн. · \(date.formatted(Date.FormatStyle().locale(ruLocale).day().month().year()))" : "было \(date.formatted(Date.FormatStyle().locale(ruLocale).day().month().year()))")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Image(systemName: left > 0 ? "hourglass" : "checkmark.seal.fill").foregroundStyle(left > 0 ? Color.secondary : store.partnerColor)
+                        .font(.caption).foregroundStyle(Pal.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: left > 0 ? "hourglass" : "checkmark.seal.fill")
+                        .foregroundStyle(left > 0 ? Pal.muted : Pal.partnerText)
                 }
-                .padding(14).card().opacity(left > 0 ? 1 : 0.6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14).card()
             }
         }
         .navigationTitle("Наши даты")

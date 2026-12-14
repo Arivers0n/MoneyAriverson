@@ -78,15 +78,26 @@ extension Store {
 }
 
 enum VDTodayMood {
+    // Одинаковое время не должно менять выбранный шарик при перестановке записей после синхронизации.
+    static func newer(_ a: JarBall, _ b: JarBall) -> Bool {
+        a.date == b.date ? a.id.uuidString > b.id.uuidString : a.date > b.date
+    }
+
+    // Неизвестные оценки остаются в истории и счётчике. Будущие появятся не раньше их времени.
+    static func visible(in entries: [JarBall], on date: Date? = nil,
+                        now: Date = Date(), calendar: Calendar = .current) -> LazyFilterSequence<[JarBall]> {
+        let day = calendar.dateInterval(of: .day, for: date ?? now)
+        return entries.lazy.filter { entry in
+            guard let day else { return false }
+            return entry.date >= day.start && entry.date < day.end && entry.date <= now
+        }
+    }
+
     static func latest(in entries: [JarBall], who: Who, validMoods: Range<Int>,
-                       now: Date = Date(), calendar: Calendar = .current) -> JarBall? {
-        guard let day = calendar.dateInterval(of: .day, for: now) else { return nil }
-        return entries.lazy
-            .filter { $0.who == who && validMoods.contains($0.mood)
-                && $0.date >= day.start && $0.date < day.end && $0.date <= now }
-            .max { a, b in
-                a.date == b.date ? a.id.uuidString < b.id.uuidString : a.date < b.date
-            }
+                       now: Date = Date(), calendar: Calendar = .current, on date: Date? = nil) -> JarBall? {
+        visible(in: entries, on: date, now: now, calendar: calendar)
+            .filter { $0.who == who && validMoods.contains($0.mood) }
+            .max { newer($1, $0) }
     }
 }
 

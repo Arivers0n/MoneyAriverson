@@ -44,15 +44,17 @@ struct TasksView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Label("Готово · \(done.count)", systemImage: "checkmark.seal")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.body.weight(.semibold))
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 4)
                                 Image(systemName: showCompleted ? "chevron.down" : "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .accessibilityHidden(true)
                             }
-                            .foregroundStyle(.primary)
-                            .frame(minHeight: 44)
+                            .symbolRenderingMode(.monochrome)
+                            .foregroundStyle(Color.primary)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 48)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(PressStyle())
@@ -213,7 +215,7 @@ struct AddTaskSheet: View {
                     Text(store.name(.me)).tag(Who?.some(.me))
                     Text(store.name(.partner)).tag(Who?.some(.partner))
                 }
-                .pickerStyle(.segmented)
+                .modifier(AppearanceChoiceStyle(longLabels: max(store.name(.me).count, store.name(.partner).count) >= 9))
             }
             Section {
                 Toggle("Срок", isOn: $hasDue)
@@ -221,7 +223,7 @@ struct AddTaskSheet: View {
                 Picker("Важность", selection: $priority) {
                     Text("Обычная").tag(0); Text("Важная").tag(1); Text("Срочная").tag(2)
                 }
-                .pickerStyle(.segmented)
+                .modifier(AppearanceChoiceStyle())
             }
         }
     }

@@ -8,6 +8,7 @@ struct TodayNearby: View {
     @Environment(\.todayPalette) private var pal
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var avatarSide: CGFloat = 40
     @Binding var showStatus: Bool
     let width: CGFloat
     @State private var meeting = false
@@ -79,7 +80,7 @@ struct TodayNearby: View {
     private func statusBlock(_ status: StatusItem?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                AvatarFace(who: .partner, size: 40).accessibilityHidden(true)
+                AvatarFace(who: .partner, size: min(60, max(40, avatarSide))).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.name(.partner)).font(.headline)
                         .lineLimit(type >= .xLarge ? nil : 2)
@@ -125,7 +126,7 @@ struct TodayNearby: View {
             .frame(maxWidth: .infinity, minHeight: 48)
             .foregroundStyle(primary ? pal.ink.onAccent : pal.partnerText)
             .background(primary ? pal.ink : pal.field, in: Capsule())
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
     }
 
     private var actions: some View {
@@ -171,7 +172,7 @@ struct TodayNearby: View {
                 showStatus = true
             } label: {
                 HStack(spacing: 12) {
-                    AvatarFace(who: .me, size: 38).accessibilityHidden(true)
+                    AvatarFace(who: .me, size: min(58, max(38, avatarSide - 2))).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Мой статус").font(.headline)
                             .fixedSize(horizontal: false, vertical: true)
@@ -184,7 +185,7 @@ struct TodayNearby: View {
                     Image(systemName: "pencil").foregroundStyle(pal.meText)
                         .font(.headline).accessibilityHidden(true)
                 }
-                .frame(minHeight: 60)
+                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
@@ -225,7 +226,8 @@ struct TodayNearby: View {
     @ViewBuilder private var syncNote: some View {
         if Demo.screen != nil {
             Label("Демо · без отправки", systemImage: "eye")
-                .font(.footnote).foregroundStyle(pal.muted)
+                .font(.footnote.weight(.medium)).foregroundStyle(pal.ink2)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             NavigationLink { pairDetails } label: {
                 Label(connectionLabel,
@@ -303,8 +305,9 @@ struct TodayNearby: View {
         }
         .multilineTextAlignment(.leading)
         .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .background(pal.card, in: surface)
-        .contentShape(surface)
+        .contentShape(Rectangle())
     }
 
     private var taskPanel: some View {

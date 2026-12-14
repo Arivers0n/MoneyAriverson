@@ -232,6 +232,7 @@ struct TodayStyleHeader: View {
             .foregroundStyle(pal.meText)
             .frame(width: 44, height: 44)
             .glass(Circle(), tint: store.glassTint, interactive: true)
+            .contentShape(Rectangle())
     }
 
     private var actions: some View {
@@ -328,7 +329,10 @@ extension Store {
             out.append(DayEntry(id: "s" + s.id.uuidString, date: s.started, who: s.who, title: s.title,
                                 hex: k.hex, symbol: k.symbol, emoji: s.emoji, status: s))
         }
-        for b in data.jar where cal.isDateInToday(b.date) && (who == nil || b.who == who) {
+        let moods = VDTodayMood.visible(in: data.jar, calendar: cal)
+            .filter { who == nil || $0.who == who }
+            .sorted(by: VDTodayMood.newer)
+        for b in moods {
             let m = moodOf(b.mood)
             out.append(DayEntry(id: "j" + b.id.uuidString, date: b.date, who: b.who, title: m.title,
                                 hex: m.hex, symbol: "sparkles", emoji: nil, status: nil))
@@ -528,7 +532,7 @@ struct MeetingSheet: View {
 // MARK: - Плитки выбора в «Оформлении»
 
 struct TodayStylePicker: View {
-    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .caption) private var captionWidth: CGFloat = 94
     @EnvironmentObject var store: Store
     @Binding var selection: String
 
@@ -536,7 +540,7 @@ struct TodayStylePicker: View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(TodayStyle.allCases) { s in tile(s).id(s.rawValue) }
                     }
                     .padding(.vertical, 4)
@@ -545,7 +549,8 @@ struct TodayStylePicker: View {
                 .onAppear { proxy.scrollTo(selection, anchor: .center) }
             }
             Text((TodayStyle(rawValue: selection) ?? .nearby).about)
-                .font(.caption).foregroundStyle(Pal.muted)
+                .font(.caption).foregroundStyle(Pal.ink2)
+                .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
                 .animation(Motion.curve(0.2), value: selection)
         }
@@ -564,11 +569,26 @@ struct TodayStylePicker: View {
                 TodayStyleThumb(style: s)
                     .frame(width: 76, height: 104)
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(on ? store.meColor : Color.primary.opacity(0.12), lineWidth: on ? 2.5 : 1))
-                Text(s.title).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(.primary).lineLimit(type.isAccessibilitySize ? nil : 2)
+                    .overlay(shape.strokeBorder(on ? Pal.meText : Pal.ink.opacity(0.12), lineWidth: on ? 2.5 : 1))
+                    .overlay(alignment: .topTrailing) {
+                        if on {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .symbolRenderingMode(.palette).foregroundStyle(Pal.card, Pal.meText)
+                                .padding(5)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                Text(s.title)
+                    .font(.caption.weight(on ? .semibold : .regular))
+                    .foregroundStyle(Pal.ink)
+                    .lineLimit(nil)
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 3)
             }
-            .frame(width: type.isAccessibilitySize ? 158 : 94)
+            .frame(width: max(94, min(200, captionWidth)))
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(s.title)
@@ -626,7 +646,7 @@ struct TodayStyleThumb: View {
                     bar(p.muted, 28)
                 }
                 bar(p.ink, 45, 6)
-                Image("NearbyHills").resizable().scaledToFit().frame(width: 60)
+                Image(decorative: "NearbyHills").resizable().scaledToFit().frame(width: 60)
                 HStack(spacing: 3) { bar(p.meText, 28, 8); bar(p.partnerText, 28, 8) }
                 bar(p.card, 60, 10)
             }

@@ -328,7 +328,7 @@ struct WaveBars: View {
                     let near = active && motionActive ? max(0, 1 - abs(f - progress) * 9) : 0
                     let h = max(4, g.size.height * (0.16 + 0.84 * CGFloat(max(0, min(31, bars[i]))) / 31))
                     Capsule()
-                        .fill(on.opacity(played ? 1 : 0.38))
+                        .fill(on.opacity(!active || played ? 1 : 0.70))
                         .frame(width: w, height: h * (1 + 0.28 * CGFloat(near)))
                         .animation(motionActive ? .spring(response: 0.25, dampingFraction: 0.6) : nil, value: near > 0.2)
                 }
@@ -350,15 +350,24 @@ struct VoiceBubble: View {
     @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @ObservedObject private var mp = MediaPlayer.shared
+    @Environment(\.dynamicTypeSize) private var type
     let m: ChatMessage
+
+    private var metadata: AnyLayout {
+        type >= .xLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
 
     var body: some View {
         let c = store.color(m.from)
         let on = c.onAccent
+        let ink = m.from == .me ? Pal.meText : Pal.partnerText
         let playing = mp.playingId == m.id
         let src = m.wave ?? []
         let bars = src.count >= 8 ? Array(src.prefix(64)) : fallbackWave(m.id)
         let left = max(0, (m.dur ?? 0) * (1 - (playing ? mp.progress : 0)))
+        let duration = mmss(playing ? left : (m.dur ?? 0))
         HStack(spacing: 10) {
             Button {
                 if Demo.screen == nil, let mid = m.media, let f = m.file, let u = ImageCache.url(media: mid, file: f, thumb: nil) {
@@ -368,9 +377,9 @@ struct VoiceBubble: View {
                 }
             } label: {
                 ZStack {
-                    Circle().fill(on)
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .bold)).foregroundStyle(c)
+                    Circle().fill(c)
+                    Image(systemName: playing ? "stop.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .bold)).foregroundStyle(on)
                         .contentTransition(motionActive ? .symbolEffect(.replace) : .identity)
                 }
                 .frame(width: 44, height: 44)
@@ -378,20 +387,45 @@ struct VoiceBubble: View {
                 .animation(motionActive ? .spring(response: 0.3, dampingFraction: 0.55) : nil, value: playing)
             }.buttonStyle(PressStyle())
             .accessibilityLabel(playing ? "Остановить запись" : "Воспроизвести запись")
-            VStack(alignment: .leading, spacing: 3) {
-                GeometryReader { g in
-                    WaveBars(bars: bars, progress: playing ? mp.progress : 0, active: playing, on: on)
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                            if playing { mp.seek(id: m.id, fraction: Double(v.location.x / max(1, g.size.width))) }
-                        })
-                }.frame(minWidth: 48, maxWidth: 150, minHeight: 26, maxHeight: 26)
-                Text(mmss(playing ? left : (m.dur ?? 0))).font(.caption.monospacedDigit()).foregroundStyle(on)
+            .accessibilityHint("Автор: \(store.name(m.from))")
+            metadata {
+                if playing {
+                    scrubber(bars: bars, ink: ink)
+                } else {
+                    WaveBars(bars: bars, progress: 0, active: false, on: ink)
+                        .frame(minWidth: 48, maxWidth: 150, minHeight: 26, maxHeight: 26)
+                        .frame(height: 44)
+                }
+                Text(duration).font(.footnote.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(Color.primary)
                     .fixedSize().contentTransition(.numericText())
+                    .accessibilityLabel(playing ? "Осталось \(duration)" : "Длительность записи \(duration)")
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(c, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Pal.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func scrubber(bars: [Int], ink: Color) -> some View {
+        GeometryReader { g in
+            WaveBars(bars: bars, progress: mp.progress, active: true, on: ink)
+                .frame(height: 26).frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                    mp.seek(id: m.id, fraction: Double(v.location.x / max(1, g.size.width)))
+                })
+        }
+        .frame(minWidth: 48, maxWidth: 150, minHeight: 44, maxHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Перемотка записи")
+        .accessibilityValue("\(Int((mp.progress * 100).rounded())) %")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: mp.seek(id: m.id, fraction: mp.progress + 0.1)
+            case .decrement: mp.seek(id: m.id, fraction: mp.progress - 0.1)
+            @unknown default: break
+            }
+        }
     }
 }
 

@@ -398,7 +398,8 @@ struct TodayBilet: View {
     /// Неделя настроений: каждый день в одном масштабе, две точки — вы.
     private var week: some View {
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
+        let now = Date()
+        let today = cal.startOfDay(for: now)
         let days = (0..<7).reversed().compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
         return VStack(alignment: .leading, spacing: 10) {
             Text("Неделя настроений").font(.footnote.weight(.semibold)).foregroundStyle(muted).padding(.leading, 4)
@@ -406,7 +407,8 @@ struct TodayBilet: View {
                 ForEach(days, id: \.self) { d in
                     VStack(spacing: 6) {
                         ForEach(Who.allCases, id: \.self) { w in
-                            let m = store.data.jar.filter { $0.who == w && cal.isDate($0.date, inSameDayAs: d) }.max { $0.date < $1.date }
+                            let m = VDTodayMood.latest(in: store.data.jar, who: w, validMoods: jarMoods.indices,
+                                                       now: now, calendar: cal, on: d)
                             Circle().fill(m.map { Color(hex: moodOf($0.mood).hex) } ?? pal.field).frame(width: 14, height: 14)
                         }
                         Text(d.formatted(Date.FormatStyle().locale(ruLocale).weekday(.abbreviated)))

@@ -42,8 +42,8 @@ struct CalendarView: View {
 
     private var monthTitle: some View {
         Text(sentenceCase(month.formatted(Date.FormatStyle().locale(ruLocale).month(.wide).year())))
-            .font(.headline).multilineTextAlignment(.center)
-            .foregroundStyle(Pal.ink)
+            .font(.headline.weight(.bold)).multilineTextAlignment(.center)
+            .foregroundStyle(Color.primary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
@@ -64,7 +64,7 @@ struct CalendarView: View {
         Screen {
             VStack(spacing: 10) {
                 // A long month should never have to fit between two fixed tap targets at AX sizes.
-                if type >= .xxLarge { monthTitle }
+                if type >= .xLarge { monthTitle }
                 HStack {
                     Button { shift(-1) } label: {
                         Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
@@ -72,7 +72,7 @@ struct CalendarView: View {
                     .foregroundStyle(.primary).accessibilityLabel("Предыдущий месяц")
                     .accessibilityIdentifier("calendar.previous")
                     Spacer()
-                    if type < .xxLarge {
+                    if type < .xLarge {
                         monthTitle
                         Spacer()
                     }
@@ -118,12 +118,13 @@ struct CalendarView: View {
             }
             ForEach(evs) { e in
                 entryLayout {
-                    Text(e.emoji).font(.title2)
+                    CalendarEventBadge(emoji: e.emoji)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(e.title).font(.body.weight(.medium)).foregroundStyle(Pal.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(e.yearly ? "каждый год" : e.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.caption).foregroundStyle(Pal.muted)
+                            .font(.footnote.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(Color.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !type.isAccessibilitySize { Spacer() }
@@ -165,9 +166,12 @@ struct CalendarView: View {
             HStack(spacing: 1) {
                 ForEach(weekdays, id: \.self) {
                     Text($0).font(.caption.weight(.semibold)).foregroundStyle(Pal.ink2)
-                        .fixedSize().frame(maxWidth: .infinity).accessibilityHidden(true)
+                        .fixedSize().frame(maxWidth: .infinity)
                 }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Понедельник, вторник, среда, четверг, пятница, суббота, воскресенье")
+            .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: dayWidth), spacing: 1), count: 7), spacing: 6) {
                 ForEach(cells.indices, id: \.self) { i in
                     if let day = cells[i] {
@@ -183,6 +187,8 @@ struct CalendarView: View {
     private func dayCell(_ d: Date, has: Bool, hasTask: Bool) -> some View {
         let isSel = cal.isDate(d, inSameDayAs: selected)
         let isToday = cal.isDateInToday(d)
+        let summary = [isToday ? "Сегодня" : nil, has ? "Есть события" : nil, hasTask ? "Есть задачи" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
         return Button { selected = d; store.tap() } label: {
             VStack(spacing: 3) {
                 Text("\(cal.component(.day, from: d))")
@@ -207,10 +213,57 @@ struct CalendarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel(d.formatted(Date.FormatStyle().locale(ruLocale).weekday(.wide).day().month(.wide)))
-        .accessibilityValue(has && hasTask ? "События и задачи" : (has ? "Есть события" : (hasTask ? "Есть задачи" : "")))
+        .accessibilityLabel(d.formatted(Date.FormatStyle().locale(ruLocale).weekday(.wide).day().month(.wide).year()))
+        .accessibilityValue(summary)
         .accessibilityAddTraits(isSel ? .isSelected : [])
         .accessibilityIdentifier("calendar.day.\(cal.component(.day, from: d))")
+    }
+}
+
+// В модели остаётся исходный эмодзи: старые записи, уведомления и виджет совместимы.
+// В календаре и его редакторе используем один набор масштабируемых знаков.
+private struct CalendarEventIcon: Identifiable {
+    let id: String
+    let symbol: String
+    let title: String
+
+    static let all: [CalendarEventIcon] = [
+        .init(id: "📌", symbol: "pin.fill", title: "Событие"),
+        .init(id: "🎂", symbol: "birthday.cake.fill", title: "День рождения"),
+        .init(id: "💞", symbol: "heart.fill", title: "Вдвоём"),
+        .init(id: "🍽️", symbol: "fork.knife", title: "Еда"),
+        .init(id: "✈️", symbol: "airplane", title: "Перелёт"),
+        .init(id: "🎬", symbol: "film.fill", title: "Фильм"),
+        .init(id: "🎁", symbol: "gift.fill", title: "Подарок"),
+        .init(id: "🏠", symbol: "house.fill", title: "Дом"),
+        .init(id: "🏋️", symbol: "dumbbell.fill", title: "Тренировка"),
+        .init(id: "👨‍👩‍👧", symbol: "person.3.fill", title: "Семья"),
+        .init(id: "🚆", symbol: "tram.fill", title: "Поездка"),
+        .init(id: "🍿", symbol: "popcorn.fill", title: "Кинотеатр"),
+        .init(id: "🌿", symbol: "leaf.fill", title: "Прогулка")
+    ]
+}
+
+private struct CalendarEventBadge: View {
+    let emoji: String
+    var selected = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.r(13), style: .continuous)
+        Group {
+            if let icon = CalendarEventIcon.all.first(where: { $0.id == emoji }) {
+                Label(icon.title, systemImage: icon.symbol)
+                    .labelStyle(.iconOnly).symbolRenderingMode(.monochrome)
+            } else {
+                // Не теряем нестандартный значок из уже сохранённой записи.
+                Text(emoji).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.title3.weight(.medium))
+        .foregroundStyle(Pal.partnerText)
+        .padding(6).frame(minWidth: 44, minHeight: 44)
+        .background(Pal.field, in: shape)
+        .overlay { if selected { shape.strokeBorder(Color.primary, lineWidth: 2) } }
     }
 }
 
@@ -221,7 +274,6 @@ struct AddEventSheet: View {
     @State private var emoji = "📌"
     @State private var yearly = false
     @State private var remind = true
-    private let emojis = ["📌", "🎂", "💞", "🍽️", "✈️", "🎬", "🎁", "🏠", "🏋️", "👨‍👩‍👧"]
 
     var body: some View {
         FormSheet(title: "Новое событие", canSave: !title.trimmingCharacters(in: .whitespaces).isEmpty, onSave: save) {
@@ -234,11 +286,13 @@ struct AddEventSheet: View {
             Section("Значок") {
                 ScrollView(.horizontal) {
                     HStack {
-                        ForEach(emojis, id: \.self) { e in
-                            Text(e).font(.title)
-                                .padding(8)
-                                .background(e == emoji ? store.meColor.opacity(0.25) : Color.clear, in: Circle())
-                                .onTapGesture { emoji = e }
+                        ForEach(CalendarEventIcon.all) { icon in
+                            Button { emoji = icon.id } label: {
+                                CalendarEventBadge(emoji: icon.id, selected: icon.id == emoji)
+                            }
+                            .buttonStyle(PressStyle())
+                            .accessibilityLabel(icon.title)
+                            .accessibilityAddTraits(icon.id == emoji ? .isSelected : [])
                         }
                     }
                 }.scrollIndicators(.hidden)

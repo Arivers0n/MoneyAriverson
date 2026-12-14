@@ -57,19 +57,32 @@ struct AvatarFace: View {
     @EnvironmentObject var store: Store
     let who: Who
     var size: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var monogramScale: CGFloat = 1
 
     var body: some View {
         ZStack {
             if let item = store.avatarItem(who), let img = AvatarCache.image(item) {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
-                Circle().fill(LinearGradient(colors: [store.color(who), store.color(who).opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Text(String(store.name(who).prefix(1)).uppercased())
-                    .font(.system(size: size * 0.44, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                // Оба конца непрозрачного градиента сохраняют контраст инициала
+                // независимо от цвета карточки, пользовательского оттенка и фотофона.
+                let base = store.color(who)
+                let edge: Color = HSB.luminance(base) >= 0.179 ? .white : .black
+                let shades = [HSB.mix(base, edge, 0.04), HSB.mix(base, edge, 0.20)]
+                Circle().fill(LinearGradient(colors: shades, startPoint: .topLeading, endPoint: .bottomTrailing))
+                Text(String(store.name(who).uppercased().prefix(1)))
+                    .font(.system(size: size * min(0.60, 0.44 * monogramScale), weight: .semibold, design: .rounded))
+                    .foregroundStyle(base.onAccent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(width: size * 0.82)
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(store.name(who))
+        .accessibilityAddTraits(.isImage)
     }
 }
 

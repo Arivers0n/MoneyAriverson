@@ -330,10 +330,15 @@ struct AppIconDef: Identifiable, Hashable {
 
 // MARK: - Экран «Оформление»
 
-private struct AppearanceChoiceStyle: ViewModifier {
+/// Long names and large type don't belong in an unscrollable segmented control.
+struct AppearanceChoiceStyle: ViewModifier {
     @Environment(\.dynamicTypeSize) private var type
+    private let longLabels: Bool
+
+    init(longLabels: Bool = false) { self.longLabels = longLabels }
+
     @ViewBuilder func body(content: Content) -> some View {
-        if type >= .xLarge { content.pickerStyle(.menu) }
+        if longLabels || type >= .xLarge { content.pickerStyle(.menu) }
         else { content.pickerStyle(.segmented) }
     }
 }
@@ -348,6 +353,8 @@ struct AppearanceView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var changingIcon = false
     @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .caption) private var paletteWidth: CGFloat = 88
+    @ScaledMetric(relativeTo: .caption) private var pairWidth: CGFloat = 96
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -359,7 +366,8 @@ struct AppearanceView: View {
                     TodayStylePicker(selection: $todayStyle)
                 }
                 section("Цвета пары") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 145 : 88), spacing: 10)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 210 : max(96, pairWidth)),
+                                                 spacing: 10, alignment: .top)], spacing: 10) {
                         ForEach(colorPairs) { p in pairTile(p) }
                     }
                     pairPickerLayout {
@@ -451,18 +459,26 @@ struct AppearanceView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Сбросить") { confirmReset = true }
-                    .confirmationDialog("Вернуть стандартное оформление?", isPresented: $confirmReset, titleVisibility: .visible) {
-                        Button("Сбросить оформление", role: .destructive) {
-                            undoTheme = nil
-                            wholeStyle = false
-                            store.resetAppearance()
-                            todayStyle = TodayStyle.nearby.rawValue
-                        }
-                        Button("Отмена", role: .cancel) {}
-                    } message: {
-                        Text("Вернутся исходные цвета, формы и вид «Рядом». Записи и порядок разделов не изменятся.")
+                Button { confirmReset = true } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .foregroundStyle(Pal.ink)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Сбросить оформление")
+                .accessibilityHint("Попросит подтвердить возврат к стандартному виду")
+                .accessibilityShowsLargeContentViewer { Text("Сбросить оформление") }
+                .confirmationDialog("Вернуть стандартное оформление?", isPresented: $confirmReset, titleVisibility: .visible) {
+                    Button("Сбросить оформление", role: .destructive) {
+                        undoTheme = nil
+                        wholeStyle = false
+                        store.resetAppearance()
+                        todayStyle = TodayStyle.nearby.rawValue
                     }
+                    Button("Отмена", role: .cancel) {}
+                } message: {
+                    Text("Вернутся исходные цвета, формы и вид «Рядом». Записи и порядок разделов не изменятся.")
+                }
             }
         }
         .animation(Store.spring, value: store.p.themeID)
@@ -564,22 +580,37 @@ struct AppearanceView: View {
 
     private func pairTile(_ p: ColorPair) -> some View {
         let on = store.p.myHex == p.me && store.p.partnerHex == p.partner
+        let shape = RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous)
         return Button {
             store.data.profile.myHex = p.me; store.data.profile.partnerHex = p.partner; store.tap()
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 HStack(spacing: -10) {
-                    Circle().fill(Color(hex: p.me)).frame(width: 30, height: 30)
-                    Circle().fill(Color(hex: p.partner)).frame(width: 30, height: 30)
+                    pairSample(p.me)
+                    pairSample(p.partner)
                 }
-                Text(p.id).font(.caption2.weight(.medium)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                Text(p.id)
+                    .font(.caption.weight(on ? .semibold : .medium))
+                    .foregroundStyle(Pal.ink)
+                    .lineLimit(nil).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 10)
-            .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous).stroke(on ? Color.primary : .clear, lineWidth: 2))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(Pal.field, in: shape)
+            .overlay(shape.strokeBorder(on ? Pal.ink : Pal.ink2.opacity(0.18), lineWidth: on ? 2 : 0.75))
+            .contentShape(shape)
         }
         .buttonStyle(PressStyle())
+        .accessibilityLabel("Цвета пары: \(p.id)")
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func pairSample(_ hex: String) -> some View {
+        Circle().fill(Color(hex: hex))
+            .frame(width: 30, height: 30)
+            .overlay(Circle().strokeBorder(Pal.ink2, lineWidth: 1))
     }
 
     /// По умолчанию меняется только палитра поверхностей. Режим полного пресета
@@ -594,7 +625,7 @@ struct AppearanceView: View {
             .accessibilityIdentifier("appearance.scope")
             if wholeStyle {
                 Text("Изменятся и цвета пары, шрифт, фон, карточки и иконки разделов. Некоторые стили включают тёмный режим.")
-                    .font(.footnote).foregroundStyle(Pal.muted)
+                    .font(.subheadline).foregroundStyle(Pal.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                 ScrollView(.horizontal) {
                     HStack(spacing: 14) {
@@ -608,10 +639,11 @@ struct AppearanceView: View {
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned)
             } else {
-                Text("Меняются только оттенки фона и карточек. Цвета пары и остальные настройки сохранятся.")
-                    .font(.footnote).foregroundStyle(Pal.muted)
+                Text("Меняются только фон и карточки. Цвета пары и остальные настройки сохранятся.")
+                    .font(.subheadline).foregroundStyle(Pal.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 145 : 78), spacing: 10)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 208 : max(88, paletteWidth)),
+                                             spacing: 10, alignment: .top)], spacing: 14) {
                     ForEach(ThemeDef.all) { t in themeTile(t) }
                 }
             }
@@ -644,27 +676,53 @@ struct AppearanceView: View {
 
     private func themeTile(_ t: ThemeDef) -> some View {
         let on = store.p.themeID == t.id
-        let dark = colorScheme == .dark
         return Button {
             chooseTheme(t, wholeStyle: false)
         } label: {
-            VStack(spacing: 6) {
-                ZStack {
-                    Circle().fill(LinearGradient(colors: [Color(hex: dark ? t.topD : t.topL), Color(hex: dark ? t.bgD : t.bgL)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Capsule().fill(Color(hex: dark ? t.cardD : t.cardL)).frame(width: 26, height: 12).offset(y: 10)
-                }
-                .frame(width: 58, height: 58)
-                .overlay(Circle().stroke(Color.primary.opacity(0.1), lineWidth: 1))
-                .overlay(Circle().strokeBorder(Color.primary, lineWidth: on ? 2 : 0).padding(-4))
-                Text(t.title).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(Pal.ink)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 8) {
+                themeSample(t, selected: on)
+                Text(t.title)
+                    .font(.caption.weight(on ? .bold : .medium))
+                    .foregroundStyle(Pal.ink)
+                    .lineLimit(nil).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
+                    .frame(maxWidth: .infinity)
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
+        .accessibilityLabel(t.title)
         .accessibilityIdentifier("appearance.palette." + t.id)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // Без окантовки тёмные образцы сливались с фоном и друг с другом.
+    // Показываем реальные оттенки; выбор виден и без различения цветов.
+    private func themeSample(_ t: ThemeDef, selected: Bool) -> some View {
+        let dark = colorScheme == .dark
+        let top = Color(hex: dark ? t.topD : t.topL)
+        let bg = Color(hex: dark ? t.bgD : t.bgL)
+        let card = Color(hex: dark ? t.cardD : t.cardL)
+        return ZStack {
+            Circle().fill(LinearGradient(colors: [top, bg], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(Circle().strokeBorder(Pal.ink2, lineWidth: 1))
+            Capsule().fill(card)
+                .overlay(Capsule().strokeBorder(Pal.ink2, lineWidth: 1))
+                .frame(width: 30, height: 13).offset(y: 9)
+            if selected {
+                Circle().strokeBorder(Pal.ink, lineWidth: 2).padding(-4)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Pal.card)
+                    .frame(width: 22, height: 22)
+                    .background(Pal.ink, in: Circle())
+                    .offset(x: 21, y: -21)
+            }
+        }
+        .frame(width: 54, height: 54)
+        .padding(6)
     }
 
     private func wallTile(_ w: WallpaperDef) -> some View {
@@ -758,11 +816,14 @@ struct LivePreview: View {
             HStack(spacing: 12) {
                 Image(systemName: "frying.pan.fill").font(.title3).foregroundStyle(Pal.warning)
                     .padding(8).frame(minWidth: 42, minHeight: 42).background(Color(hex: "E8590C").opacity(0.10), in: Circle())
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Готовлю").font(.headline)
-                    Text("\(store.name(.partner)) · 10 мин назад").font(.caption).foregroundStyle(Pal.muted)
+                    Text("Готовлю").font(.headline).foregroundStyle(Pal.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(store.name(.partner)) · 10 мин назад").font(.caption).foregroundStyle(Pal.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(12)
             .background(Pal.card, in: RoundedRectangle(cornerRadius: store.radius, style: .continuous))
@@ -793,6 +854,8 @@ struct LivePreview: View {
                 }
                 .font(.callout)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Пример панели: чат, избранное, фото и карта")
             .padding(8).background(Pal.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .fixedSize(horizontal: false, vertical: true)

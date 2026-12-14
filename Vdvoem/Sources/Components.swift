@@ -197,10 +197,11 @@ struct SectionTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
-            Text(text).font(.footnote.weight(.medium)).foregroundStyle(Pal.ink2)
+            Text(text).font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
         }
         .padding(.top, 10).padding(.horizontal, 4)
     }
@@ -298,7 +299,7 @@ struct WhoPicker: View {
             Text(store.name(.me)).tag(Who.me)
             Text(store.name(.partner)).tag(Who.partner)
         }
-        .pickerStyle(.segmented)
+        .modifier(AppearanceChoiceStyle(longLabels: store.name(.me).count > 12 || store.name(.partner).count > 12))
     }
 }
 

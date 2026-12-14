@@ -23,7 +23,7 @@ struct MoviesView: View {
                 Text(store.name(.partner)).tag(1)
                 Text("Вместе").tag(2)
             }
-            .pickerStyle(.segmented)
+            .modifier(AppearanceChoiceStyle(longLabels: store.name(.me).count > 9 || store.name(.partner).count > 9))
             .padding(.top, 4)
 
             stats(sections)
@@ -86,17 +86,25 @@ struct MoviesView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(m.title).font(.body.weight(.semibold))
-                            .foregroundStyle(.primary).multilineTextAlignment(.leading)
+                            .foregroundStyle(Pal.ink).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text([movieKinds[m.kind], m.year].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                            .font(.caption).foregroundStyle(Pal.muted).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         if m.rating > 0 {
-                            Text(String(repeating: "★", count: m.rating)).font(.caption).foregroundStyle(.orange)
+                            Text(String(repeating: "★", count: m.rating)).font(.caption).foregroundStyle(Pal.warning)
                                 .accessibilityLabel("Оценка \(m.rating) из 5")
                         }
                         if !m.progress.isEmpty && m.state == 1 {
-                            Text(m.progress).font(.caption).foregroundStyle(.secondary)
+                            Text(m.progress).font(.caption).foregroundStyle(Pal.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        if !m.note.isEmpty { Text(m.note).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                        if !m.note.isEmpty {
+                            Text(m.note).font(.caption).foregroundStyle(Pal.muted)
+                                .lineLimit(type >= .xLarge ? nil : 2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -154,18 +162,18 @@ struct MovieSheet: View {
                 }
             }
             Section("Чей список") {
-                Picker("", selection: $who) {
+                Picker("Список", selection: $who) {
                     Text(store.name(.me)).tag(0)
                     Text(store.name(.partner)).tag(1)
                     Text("Вместе").tag(2)
                 }
-                .pickerStyle(.segmented)
+                .modifier(AppearanceChoiceStyle(longLabels: store.name(.me).count > 9 || store.name(.partner).count > 9))
             }
             Section("Статус") {
-                Picker("", selection: $item.state) {
+                Picker("Просмотр", selection: $item.state) {
                     ForEach(0..<3, id: \.self) { Text(movieStates[$0]).tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 if item.state == 1 && item.kind != 0 {
                     TextField("Где остановились (сезон, серия)", text: $item.progress)
                 }

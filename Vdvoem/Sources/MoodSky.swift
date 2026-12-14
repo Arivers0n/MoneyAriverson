@@ -49,10 +49,7 @@ struct JarView: View {
             let dates = (0..<14).reversed().compactMap { offset in
                 calendar.date(byAdding: .day, value: -offset, to: today).map { calendar.startOfDay(for: $0) }
             }
-            history = entries.sorted {
-                if $0.date == $1.date { return $0.id.uuidString > $1.id.uuidString }
-                return $0.date > $1.date
-            }
+            history = entries.sorted(by: VDTodayMood.newer)
             var next = tomorrow
             var grouped: [Date: [JarBall]] = [:]
             let start = dates.first ?? today

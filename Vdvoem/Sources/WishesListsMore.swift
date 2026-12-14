@@ -31,29 +31,16 @@ struct WishRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                Circle().fill(store.color(w.owner)).frame(width: 10, height: 10).padding(.top, 7)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(w.title).font(.body.weight(.semibold)).strikethrough(w.got)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { details }.fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading, spacing: 5) { details }
-                    }
-                    if !w.note.isEmpty {
-                        Text(w.note).font(.caption).foregroundStyle(Pal.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let u = WishLink.normalized(w.link) {
-                        Link(destination: u) {
-                            Label("Ссылка", systemImage: "link").font(.subheadline)
-                                .foregroundStyle(Pal.meText)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                    }
-                }
-                Spacer()
+            HStack(alignment: .top, spacing: 10) {
+                Text(w.title)
+                    .font(.headline)
+                    .foregroundStyle(Pal.ink)
+                    .strikethrough(w.got)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 3)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .accessibilityValue(w.got ? "Получено" : "Не получено")
                 Menu {
                     Button(w.got ? "Не получено" : "Получено", systemImage: "checkmark.circle") { w.got.toggle() }
                     // Бронь видит только «чужой» человек: у владельца статус не показывается.
@@ -71,6 +58,29 @@ struct WishRow: View {
                 .accessibilityLabel("Действия с хотелкой")
                 .accessibilityHint(w.title)
             }
+            // Реквизиты получают всю ширину, в том числе под кнопкой меню.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { details }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { details }
+            }
+            if !w.note.isEmpty {
+                Text(w.note).font(.subheadline).foregroundStyle(Pal.ink2)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            }
+            if let url = WishLink.normalized(w.link) {
+                Link(destination: url) {
+                    Label("Ссылка", systemImage: "link")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Pal.ink)
+                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .frame(minHeight: 44)
+                        .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(w.title)
+            }
             if w.reserved && w.owner == .partner {
                 Label("Вы забронировали этот подарок", systemImage: "lock.fill")
                     .font(.caption.weight(.medium)).foregroundStyle(Pal.positive)
@@ -81,12 +91,27 @@ struct WishRow: View {
     }
 
     @ViewBuilder private var details: some View {
-        Chip(text: store.name(w.owner), color: store.color(w.owner))
+        HStack(spacing: 6) {
+            Circle().fill(store.color(w.owner))
+                .frame(width: 10, height: 10)
+                .overlay(Circle().strokeBorder(Pal.ink2, lineWidth: 0.6))
+            Text(store.name(w.owner))
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Pal.ink)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 9).padding(.vertical, 5)
+        .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
         if !w.price.isEmpty { Chip(text: w.price + " ₽") }
         let stars = min(max(w.priority, 0), 2) + 1
-        Text(String(repeating: "★", count: stars)).font(.caption)
-            .foregroundStyle(Pal.warning)
-            .accessibilityLabel("Приоритет: \(stars) из 3")
+        HStack(spacing: 3) {
+            ForEach(0..<stars, id: \.self) { _ in Image(systemName: "star.fill") }
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(Pal.warning)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Приоритет: \(stars) из 3")
     }
 }
 
@@ -155,7 +180,7 @@ struct AddWishSheet: View {
                 Picker("Как сильно", selection: $priority) {
                     Text("★").tag(0); Text("★★").tag(1); Text("★★★").tag(2)
                 }
-                .pickerStyle(.segmented)
+                .modifier(AppearanceChoiceStyle())
             }
         }
     }
@@ -177,15 +202,17 @@ struct ListsView: View {
             ForEach(store.data.lists) { l in
                 NavigationLink { ListDetail(list: store.bind(\.lists, l)) } label: {
                     HStack(spacing: 14) {
-                        Text(l.emoji).font(.title).frame(width: 44, height: 44)
+                        Text(l.emoji).font(.title).frame(minWidth: 44, minHeight: 44)
                             .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(l.title).font(.body.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
                             Text("\(l.items.filter { $0.done }.count) из \(l.items.count)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(Pal.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").foregroundStyle(Pal.muted)
                     }
                     .padding(14).card()
                 }
@@ -221,34 +248,50 @@ struct AddListSheet: View {
 
 struct ListDetail: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var type
     @Binding var list: UserList
     @State private var text = ""
 
     var body: some View {
         Screen {
             HStack {
-                TextField("Добавить пункт", text: $text).submitLabel(.done).onSubmit(add)
-                Button(action: add) { Image(systemName: "plus.circle.fill").font(.title2) }
-                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                TextField("Добавить пункт", text: $text, prompt: Text("Новый пункт").foregroundColor(Pal.muted))
+                    .submitLabel(.done).onSubmit(add).frame(minHeight: 44)
+                Button(action: add) {
+                    Image(systemName: "plus.circle.fill").font(.title2)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Добавить пункт")
+                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(14).card()
 
             ForEach($list.items) { $e in
-                HStack(spacing: 12) {
-                    Button { e.done.toggle(); store.tap() } label: {
-                        Image(systemName: e.done ? "checkmark.circle.fill" : "circle").font(.title3)
-                            .foregroundStyle(e.done ? store.meColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    if type >= .xxLarge { itemTitle(e) }
+                    HStack(spacing: 12) {
+                        Button { e.done.toggle(); store.tap() } label: {
+                            Image(systemName: e.done ? "checkmark.circle.fill" : "circle").font(.title3)
+                                .foregroundStyle(e.done ? Pal.meText : Pal.muted)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel(e.done ? "Вернуть пункт: \(e.title)" : "Отметить выполненным: \(e.title)")
+                        .accessibilityValue(e.done ? "Выполнено" : "Не выполнено")
+                        if type < .xxLarge { itemTitle(e) }
+                        Spacer(minLength: 0)
+                        Button {
+                            let id = e.id
+                            list.items.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Pal.muted)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel("Удалить пункт: \(e.title)")
                     }
-                    .buttonStyle(PressStyle())
-                    Text(e.title).strikethrough(e.done).foregroundStyle(e.done ? .secondary : .primary)
-                    Spacer()
-                    Button {
-                        let id = e.id
-                        list.items.removeAll { $0.id == id }
-                    } label: { Image(systemName: "xmark").font(.caption).foregroundStyle(.tertiary) }
-                    .buttonStyle(PressStyle())
                 }
-                .padding(14).card()
+                .padding(.horizontal, 10).padding(.vertical, 6).card()
             }
         }
         .navigationTitle("\(list.emoji) \(list.title)")
@@ -261,8 +304,14 @@ struct ListDetail: View {
                         store.data.lists.removeAll { $0.id == id }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("Действия со списком")
             }
         }
+    }
+
+    private func itemTitle(_ entry: ListEntry) -> some View {
+        Text(entry.title).strikethrough(entry.done).foregroundStyle(entry.done ? Pal.muted : Pal.ink)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func add() {
@@ -280,6 +329,8 @@ struct MoreView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dynamicTypeSize) private var type
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
+    @ScaledMetric(relativeTo: .subheadline) private var minimumTileWidth: CGFloat = 156
 
     private var answeredToday: Bool {
         let a = store.data.answers.first { $0.id == Date().dayKey }
@@ -296,12 +347,12 @@ struct MoreView: View {
 
     private var columns: [GridItem] {
         if type.isAccessibilitySize { return [GridItem(.flexible())] }
-        if type >= .xLarge { return [GridItem(.adaptive(minimum: 190, maximum: 320), spacing: 12, alignment: .top)] }
-        return [GridItem(.adaptive(minimum: 142, maximum: 260), spacing: 12, alignment: .top)]
+        return [GridItem(.adaptive(minimum: max(156, minimumTileWidth)), spacing: 12, alignment: .top)]
     }
 
     var body: some View {
         Screen {
+            searchField
             if query.isEmpty {
                 tools
             }
@@ -328,9 +379,46 @@ struct MoreView: View {
         .navigationTitle("Ещё")
         .toolbarBackground(Pal.bg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по разделам")
         .scrollDismissesKeyboard(.interactively)
         .pairToolbar()
+    }
+
+    // Поле растёт с системным шрифтом; у подсказки свой контраст в каждой теме.
+    private var searchField: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous)
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Pal.ink2)
+                .accessibilityHidden(true)
+            TextField("Поиск по разделам", text: $search, prompt: Text("Поиск").foregroundColor(Pal.ink2))
+                .textFieldStyle(.plain)
+                .font(.body)
+                .foregroundStyle(Pal.ink)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { searchFocused = false }
+                .padding(.vertical, 9)
+                .frame(minHeight: 44)
+                .accessibilityLabel("Поиск по разделам")
+            if searchFocused || !search.isEmpty {
+                Button {
+                    if search.isEmpty { searchFocused = false } else { search = "" }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.body).foregroundStyle(Pal.ink2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(search.isEmpty ? "Закрыть клавиатуру" : "Очистить поиск")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .background(Pal.field, in: shape)
+        .overlay(shape.strokeBorder(searchFocused ? Pal.meText : Pal.ink.opacity(0.18), lineWidth: searchFocused ? 1.5 : 0.75)
+            .allowsHitTesting(false))
     }
 
     private var tools: some View {
@@ -370,9 +458,11 @@ struct MoreView: View {
     }
 
     private func accessibilityInfo(_ module: Module) -> String {
-        if module.locked { return "Защищено" }
-        if module == .question && !answeredToday { return "Вы ещё не ответили" }
-        return module.subtitle
+        var parts = [module.subtitle]
+        if module.locked { parts.append("Защищено") }
+        if module == .question && !answeredToday { parts.append("Вы ещё не ответили") }
+        if store.bar.contains(module) { parts.append("В нижней панели") }
+        return parts.joined(separator: ". ")
     }
 
     private func tile(_ module: Module) -> some View {
@@ -384,22 +474,28 @@ struct MoreView: View {
                 if module == .question && !answeredToday {
                     Circle().fill(Pal.partnerText).frame(width: 9, height: 9)
                 }
-                if module.locked { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(Pal.faint) }
+                if module.locked { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(Pal.ink2) }
                 if store.bar.contains(module) {
-                    Image(systemName: "pin.fill").font(.footnote).foregroundStyle(Pal.faint)
+                    Image(systemName: "pin.fill").font(.footnote).foregroundStyle(Pal.ink2)
                 }
             }
             Text(module.title).font(.subheadline.weight(.semibold))
                 .foregroundStyle(Pal.ink)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(module.subtitle).font(.caption).foregroundStyle(Pal.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(module.subtitle).font(.footnote).foregroundStyle(Pal.ink2)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .multilineTextAlignment(.leading)
+        .lineSpacing(2)
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
         .card()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }

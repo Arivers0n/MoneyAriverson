@@ -75,14 +75,17 @@ final class WidgetBridge {
             s.statusStarted = st.started
             s.statusExpires = st.expires
         }
+        let moodTime = s.updated
+        let moodCalendar = Calendar.current
         func mood(_ w: Who) -> JarMood? {
-            let today = store.data.jar.filter { $0.who == w && Calendar.current.isDateInToday($0.date) }
-            guard let b = today.max(by: { $0.date < $1.date }) else { return nil }
-            return jarMoods.indices.contains(b.mood) ? jarMoods[b.mood] : nil
+            guard let b = VDTodayMood.latest(in: store.data.jar, who: w, validMoods: jarMoods.indices,
+                                             now: moodTime, calendar: moodCalendar) else { return nil }
+            return jarMoods[b.mood]
         }
+        let partnerMood = mood(.partner)
         s.myMoodEmoji = mood(.me)?.emoji ?? ""
-        s.partnerMoodEmoji = mood(.partner)?.emoji ?? ""
-        s.partnerMoodTitle = mood(.partner)?.title ?? ""
+        s.partnerMoodEmoji = partnerMood?.emoji ?? ""
+        s.partnerMoodTitle = partnerMood?.title ?? ""
         s.distanceText = store.distanceKm()?.kmText ?? ""
         s.daysTogether = store.daysTogether
         s.togetherStart = store.p.start

@@ -69,6 +69,39 @@ struct VdvoemApp: App {
     }
 }
 
+/// Состояние принадлежит идентификатору вкладки, а не её месту в панели.
+/// До первого выбора не создаём экран и его навигацию. Затем сохраняем
+/// стек, позицию прокрутки и ввод даже при переходе с дока на боковую панель.
+private struct VDTabStack: View {
+    let tabID: String
+    let active: Bool
+    let backdropFrame: CGRect
+    @State private var visited = false
+
+    @ViewBuilder private var destination: some View {
+        if tabID == "more" { MoreView() }
+        else if let module = Module(rawValue: tabID) { ModuleView(module: module) }
+    }
+
+    var body: some View {
+        if active || visited {
+            NavigationStack {
+                // У содержимого и у панели навигации разные системные контейнеры.
+                destination
+                    .allowsHitTesting(active)
+                    .accessibilityHidden(!active)
+            }
+            .environment(\.screenActive, active)
+            .environment(\.vdTodayBackdrop, tabID == Module.today.rawValue ? backdropFrame : nil)
+            .opacity(active ? 1 : 0)
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+            .onAppear { if !visited { visited = true } }
+            .transition(.opacity)
+        }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var store: Store
     @StateObject private var dock = DockState()
@@ -87,7 +120,12 @@ struct RootView: View {
         store.bar.map { AppTab(id: $0.rawValue, title: $0.title, symbol: $0.icon, hex: $0.hex) }
             + [AppTab(id: "more", title: "Ещё", symbol: "square.grid.2x2", hex: "B7A6FF")]
     }
-    private var current: String { tabs.contains { $0.id == selected } ? selected : (tabs.first?.id ?? "more") }
+    private var current: String {
+        // Сразу показываем «Сегодня» и не запускаем на один кадр соседнюю вкладку.
+        let target = selected.isEmpty ? Module.today.rawValue : selected
+        let available = tabs
+        return available.contains { $0.id == target } ? target : (available.first?.id ?? "more")
+    }
 
     @State private var typing = false
 
@@ -111,23 +149,16 @@ struct RootView: View {
 
     // Одна и та же иерархия стеков и при изменении ширины окна: сохраняются ввод и позиция.
     private func pages(backdropFrame: CGRect) -> some View {
-        ZStack {
+        let front = current
+        return ZStack {
             ForEach(tabs) { t in
-                let on = t.id == current
-                NavigationStack {
-                    if t.id == "more" { MoreView() }
-                    else if let m = Module(rawValue: t.id) { ModuleView(module: m) }
-                }
-                .environment(\.screenActive, on)
-                .environment(\.vdTodayBackdrop, t.id == Module.today.rawValue ? backdropFrame : nil)
-                .opacity(on ? 1 : 0)
-                .allowsHitTesting(on)
-                .accessibilityHidden(!on)
-                .zIndex(on ? 1 : 0)
+                let on = t.id == front
+                VDTabStack(tabID: t.id, active: on, backdropFrame: backdropFrame)
+                    .zIndex(on ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: current)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: front)
     }
 
     var body: some View {
@@ -170,7 +201,7 @@ struct RootView: View {
         .environmentObject(dial)
         // Запуск всегда с «Сегодня» (если раздел в панели), а не с того, что окажется первым.
         .onAppear {
-            if selected.isEmpty { selected = tabs.first(where: { $0.id == Module.today.rawValue })?.id ?? tabs.first?.id ?? "more" }
+            if selected.isEmpty { selected = current }
             guard Demo.screen == nil else { return }
             if needsConnect { gate = true }
             else { handleLink() }

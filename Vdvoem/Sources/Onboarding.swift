@@ -46,10 +46,19 @@ struct OnboardingView: View {
                     .accessibilityLabel("Назад")
                 }
                 Button { next() } label: {
-                    Text(step == 0 ? "Начать" : (step == last ? "Готово, поехали" : "Дальше")).bigButton()
+                    if canNext {
+                        Text(step == 0 ? "Начать" : (step == last ? "Готово, поехали" : "Дальше"))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .bigButton()
+                    } else {
+                        Text("Дальше").font(.headline).foregroundStyle(Pal.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity).padding(.vertical, 16)
+                            .background(Pal.field, in: RoundedRectangle(cornerRadius: min(26, store.radius), style: .continuous))
+                    }
                 }
                 .disabled(!canNext)
-                .opacity(canNext ? 1 : 0.4)
+                .accessibilityHint(canNext ? "" : "Чтобы продолжить, укажите своё имя")
             }
             .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 8)
         }
@@ -84,8 +93,10 @@ private struct Title: View {
     let small: String
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(big).font(.system(size: 32, weight: .semibold))
-            Text(small).font(.body).foregroundStyle(.secondary)
+            Text(big).font(.largeTitle.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(small).font(.body).foregroundStyle(Pal.ink2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 8)
     }
@@ -93,6 +104,7 @@ private struct Title: View {
 
 private struct WelcomeStep: View {
     @EnvironmentObject var store: Store
+    @ScaledMetric(relativeTo: .largeTitle) private var brandSize: CGFloat = 44
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             ZStack {
@@ -101,15 +113,18 @@ private struct WelcomeStep: View {
                     .blendMode(.plusLighter).opacity(0.9)
             }
             .frame(maxWidth: .infinity).padding(.top, 70).padding(.bottom, 20)
-            Text("Вдвоём").font(.system(size: 44, weight: .semibold))
+            Text("Вдвоём").font(.system(size: brandSize, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text("Общие дела, даты, желания, игры и заметки — всё для двоих в одном приложении. Настроим под вас за минуту.")
-                .font(.title3).foregroundStyle(.secondary)
+                .font(.title3).foregroundStyle(Pal.ink2)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
 private struct NamesStep: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var type
     var body: some View {
         Title(big: "Как вас зовут?", small: "Имена будут в задачах, чате и играх.")
         field("Ваше имя", text: $store.data.profile.myName, color: store.meColor)
@@ -118,7 +133,15 @@ private struct NamesStep: View {
     private func field(_ ph: String, text: Binding<String>, color: Color) -> some View {
         HStack(spacing: 12) {
             Circle().fill(color).frame(width: 14, height: 14)
-            TextField(ph, text: text).font(.title3).textInputAutocapitalization(.words)
+            VStack(alignment: .leading, spacing: 4) {
+                if type >= .xLarge {
+                    Text(ph).font(.subheadline.weight(.medium)).foregroundStyle(Pal.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                TextField(text: text, prompt: Text(type >= .xLarge ? "Имя" : ph).foregroundColor(Pal.muted)) { Text(ph) }
+                    .font(.title3).textInputAutocapitalization(.words)
+                    .accessibilityLabel(ph).frame(minHeight: 44)
+            }
         }
         .padding(16).card()
     }
@@ -130,7 +153,7 @@ private struct DateStep: View {
         Title(big: "Когда всё началось?", small: "Посчитаем дни вместе и напомним про годовщину.")
         DatePicker("Дата", selection: $store.data.profile.start, in: ...Date(), displayedComponents: .date)
             .datePickerStyle(.graphical).padding(8).card()
-        Text("Вместе уже \(store.daysTogether) дн.").font(.headline).foregroundStyle(.secondary)
+        Text("Вместе уже \(store.daysTogether) дн.").font(.headline).foregroundStyle(Pal.muted)
     }
 }
 
@@ -150,13 +173,15 @@ private struct ColorsStep: View {
                         Circle().fill(Color(hex: pair.me)).frame(width: 30, height: 30)
                         Circle().fill(Color(hex: pair.partner)).frame(width: 30, height: 30)
                     }
-                    Text(pair.id).font(.body.weight(.medium))
-                    Spacer()
-                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(store.meColor) }
+                    Text(pair.id).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Pal.meText) }
                 }
                 .padding(14).card()
             }
             .buttonStyle(PressStyle())
+            .accessibilityLabel(pair.id)
+            .accessibilityAddTraits(selected ? .isSelected : [])
         }
         VStack(spacing: 4) {
             ColorPicker(store.name(.me), selection: Binding(
@@ -174,25 +199,27 @@ struct LookControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Тема").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Тема").font(.subheadline.weight(.semibold)).foregroundStyle(Pal.muted)
                 Picker("Тема", selection: $store.data.profile.theme) {
                     ForEach(ThemeMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented)
+                }.modifier(AppearanceChoiceStyle())
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Шрифт").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Шрифт").font(.subheadline.weight(.semibold)).foregroundStyle(Pal.muted)
                 Picker("Шрифт", selection: $store.data.profile.design) {
                     ForEach(DesignStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented)
+                }.modifier(AppearanceChoiceStyle())
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Скругление").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Скругление").font(.subheadline.weight(.semibold)).foregroundStyle(Pal.muted)
                     Spacer()
-                    Text("\(Int(store.radius)) пт").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("\(Int(store.radius)) пт").font(.subheadline.monospacedDigit()).foregroundStyle(Pal.muted)
                 }
                 Slider(value: Binding(get: { Double(store.radius) }, set: { store.setRadius($0) }), in: 0...30, step: 1,
                        onEditingChanged: { editing in if !editing { store.commitRadius() } })
+                    .accessibilityLabel("Скругление")
+                    .accessibilityValue("\(Int(store.radius)) пт")
             }
             Toggle("Вибро-отклик", isOn: $store.data.profile.haptics)
         }
@@ -204,16 +231,24 @@ private struct LookStep: View {
     var body: some View {
         Title(big: "Внешний вид", small: "Всё меняется сразу — посмотрите на пример ниже.")
         LookControls().padding(16).card()
-        Text("Пример").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+        Text("Пример").font(.footnote.weight(.medium)).foregroundStyle(Pal.muted)
         HStack(spacing: 12) {
-            Image(systemName: "circle").font(.title2).foregroundStyle(.secondary)
+            Image(systemName: "circle").font(.title2).foregroundStyle(Pal.muted)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Купить цветы к ужину").font(.body.weight(.medium))
-                HStack { Chip(text: store.name(.me), color: store.meColor); Chip(text: "Сегодня", color: .secondary) }
+                ViewThatFits(in: .horizontal) {
+                    HStack { previewTags }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading) { previewTags }
+                }
             }
             Spacer()
         }
         .padding(14).card()
+    }
+
+    @ViewBuilder private var previewTags: some View {
+        Chip(text: store.name(.me), color: store.meColor)
+        Chip(text: "Сегодня")
     }
 }
 
@@ -229,16 +264,23 @@ private struct FeaturesStep: View {
                 store.tap()
             } label: {
                 HStack(spacing: 14) {
-                    Image(systemName: m.icon).frame(width: 28).foregroundStyle(on ? store.meColor : .secondary)
-                    Text(m.title).font(.body.weight(.medium))
-                    if m.isNew { Chip(text: "новое", color: store.partnerColor) }
-                    Spacer()
+                    Image(systemName: m.icon).frame(minWidth: 28).foregroundStyle(on ? Pal.meText : Pal.muted)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(m.title).font(.body.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                        if m.isNew { Chip(text: "новое", color: store.partnerColor) }
+                    }
+                    Spacer(minLength: 0)
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(on ? store.meColor : .secondary)
+                        .foregroundStyle(on ? Pal.meText : Pal.muted)
                 }
+                .multilineTextAlignment(.leading)
                 .padding(14).card()
             }
             .buttonStyle(PressStyle())
+            .accessibilityLabel(m.title)
+            .accessibilityValue(on ? "Включено" : "Выключено")
+            .accessibilityAddTraits(on ? .isSelected : [])
         }
     }
 }
@@ -261,7 +303,7 @@ private struct PairStep: View {
         }
         PairPanel()
         Text("Этот шаг можно пропустить и подключиться позже в настройках.")
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.footnote).foregroundStyle(Pal.muted)
     }
 }
 
@@ -282,6 +324,6 @@ private struct FinishStep: View {
         }
         .padding(16).card()
         Text("Дальше: добавьте первую задачу, хотелку или событие. Вместе уже \(store.daysTogether) дн.")
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(Pal.muted)
     }
 }

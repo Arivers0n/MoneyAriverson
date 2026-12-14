@@ -88,9 +88,10 @@ struct ChatView: View {
                     else { textBubble(m) }
                     if showTime {
                         Text(m.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.caption.monospacedDigit()).foregroundStyle(Pal.ink2)
+                            .font(.footnote.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(Color.primary)
                             .fixedSize()
-                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(Pal.card, in: Capsule())
                             .padding(.bottom, 4)
                     }

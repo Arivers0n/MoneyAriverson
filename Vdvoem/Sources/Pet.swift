@@ -1,8 +1,9 @@
 import SwiftUI
 
-let petPalette: [(a: String, b: String)] = [
-    ("FFB86B", "FF8A5B"), ("9BE7C4", "3FC9A5"), ("C4B5FD", "8C7BF2"),
-    ("FFC2D9", "F472B6"), ("A5D8FF", "4C9AF0"), ("FDE68A", "F5B83D")
+let petPalette: [(a: String, b: String, title: String)] = [
+    ("FFB86B", "FF8A5B", "Персиковый"), ("9BE7C4", "3FC9A5", "Мятный"),
+    ("C4B5FD", "8C7BF2", "Сиреневый"), ("FFC2D9", "F472B6", "Розовый"),
+    ("A5D8FF", "4C9AF0", "Голубой"), ("FDE68A", "F5B83D", "Золотистый")
 ]
 
 extension Store {
@@ -39,6 +40,7 @@ enum PetMood { case happy, hungry, starving }
 
 struct PetView: View {
     @VDMotionActive private var motionActive
+    @Environment(\.dynamicTypeSize) private var type
     @EnvironmentObject var store: Store
     @State private var name = ""
     @State private var hearts: [UUID] = []
@@ -65,15 +67,21 @@ struct PetView: View {
 
     private var egg: some View {
         VStack(spacing: 16) {
-            Text("🥚").font(.system(size: 120)).padding(.top, 30)
-                .rotationEffect(.degrees(motionActive ? (tiltEgg ? 6 : -6) : 0))
-                .animation(motionActive ? Motion.spring : nil, value: tiltEgg)
-                .onAppear { tiltEgg = true }
-                .onTapGesture { if motionActive { tiltEgg.toggle() } }
+            Button { if motionActive { tiltEgg.toggle() } } label: {
+                Text("🥚").font(.system(size: 120)).padding(.top, 30)
+                    .rotationEffect(.degrees(motionActive ? (tiltEgg ? 6 : -6) : 0))
+                    .animation(motionActive ? Motion.spring : nil, value: tiltEgg)
+                    .onAppear { tiltEgg = true }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(motionActive ? "Покачать яйцо" : "Яйцо питомца")
+            .disabled(!motionActive)
             Text("Вылупите питомца").font(.title2.weight(.medium))
             Text("Он будет расти от того, что вы делаете вместе: сообщений, сигналов, фото, игр.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            TextField("Имя питомца", text: $name)
+                .font(.footnote).foregroundStyle(Pal.muted).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Имя питомца", text: $name, prompt: Text("Имя питомца").foregroundColor(Pal.muted))
+                .accessibilityLabel("Имя питомца")
                 .padding(14).background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
             Button { store.hatchPet(name: name) } label: { Text("Вылупить").bigButton() }
         }
@@ -83,19 +91,30 @@ struct PetView: View {
     private func alive(_ p: PetState) -> some View {
         let pal = petPalette[min(max(0, p.colorIndex), petPalette.count - 1)]
         let scale = min(1.25, 0.9 + Double(store.petLevel) * 0.04)
+        // The ears sit 138 pt above the centre. Breathing scales them by up to
+        // 1.025, and the spring moves the whole pet upwards by about 22 pt.
+        let headroom = max(0, CGFloat(142 * scale) + (motionActive ? 26 : 0) - 145)
+        let actions = type >= .xLarge
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
         return VStack(spacing: 16) {
             VStack(spacing: 4) {
-                Text(p.name).font(.system(size: 28, weight: .medium))
-                Text("Уровень \(store.petLevel)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                ProgressView(value: store.petLevelProgress).tint(Color(hex: pal.b)).frame(width: 180)
+                Text(p.name).font(.title.weight(.medium)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text("Уровень \(store.petLevel)").font(.subheadline.weight(.semibold)).foregroundStyle(Pal.muted)
+                ProgressView(value: store.petLevelProgress).tint(Color(hex: pal.b)).frame(maxWidth: 180)
+                    .accessibilityLabel("Прогресс до следующего уровня")
             }
             ZStack {
                 Ellipse().fill(.black.opacity(0.12)).frame(width: 150, height: 22).offset(y: 120)
-                PetBody(a: Color(hex: pal.a), b: Color(hex: pal.b), mood: mood)
-                    .scaleEffect(scale)
-                    .offset(y: jump && motionActive ? -20 : 0)
-                    .animation(motionActive ? .interpolatingSpring(stiffness: 180, damping: 14) : nil, value: jump)
-                    .onTapGesture { cuddle() }
+                Button(action: cuddle) {
+                    PetBody(a: Color(hex: pal.a), b: Color(hex: pal.b), mood: mood)
+                        .scaleEffect(scale)
+                        .offset(y: jump && motionActive ? -20 : 0)
+                        .animation(motionActive ? .interpolatingSpring(stiffness: 180, damping: 14) : nil, value: jump)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Погладить питомца: \(p.name)")
                 ForEach(hearts, id: \.self) { id in
                     // Положение берётся из id, а не из random(): сердечко не прыгает при каждой перерисовке.
                     let dx = CGFloat(id.hashValue.magnitude % 120) - 60
@@ -104,11 +123,12 @@ struct PetView: View {
                         .offset(x: dx, y: -110).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .frame(height: 290)
+            .frame(height: 290).padding(.top, headroom)
 
-            Text(statusLine(p)).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(statusLine(p)).font(.subheadline).foregroundStyle(Pal.muted).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 12) {
+            actions {
                 action("🍎", "Покормить") {
                     store.updatePet { $0.lastFed = Date(); $0.fedBy = .me }
                     store.success(); bounce()
@@ -120,16 +140,36 @@ struct PetView: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                ForEach(petPalette.indices, id: \.self) { i in
-                    Circle().fill(LinearGradient(colors: [Color(hex: petPalette[i].a), Color(hex: petPalette[i].b)], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 30, height: 30)
-                        .overlay(Circle().stroke(Color.primary, lineWidth: p.colorIndex == i ? 2.5 : 0).padding(-3))
-                        .onTapGesture { store.updatePet { $0.colorIndex = i }; store.tap() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) { colorChoices(petPalette.indices, selected: p.colorIndex) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 4) {
+                    let split = (petPalette.count + 1) / 2
+                    HStack { colorChoices(0..<split, selected: p.colorIndex) }
+                    HStack { colorChoices(split..<petPalette.count, selected: p.colorIndex) }
                 }
             }
         }
         .padding(18).card()
+    }
+
+    private func colorChoices(_ indices: Range<Int>, selected: Int) -> some View {
+        ForEach(indices, id: \.self) { i in
+            let swatch = petPalette[i]
+            Button {
+                store.updatePet { $0.colorIndex = i }
+                store.tap()
+            } label: {
+                Circle()
+                    .fill(LinearGradient(colors: [Color(hex: swatch.a), Color(hex: swatch.b)], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 30, height: 30)
+                    .overlay(Circle().stroke(Color.primary, lineWidth: selected == i ? 2.5 : 0).padding(-3))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Цвет питомца: \(swatch.title)")
+            .accessibilityAddTraits(selected == i ? .isSelected : [])
+        }
     }
 
     private func statusLine(_ p: PetState) -> String {
@@ -142,14 +182,19 @@ struct PetView: View {
 
     private func action(_ emoji: String, _ title: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            VStack(spacing: 4) {
+            let label = type >= .xLarge
+                ? AnyLayout(HStackLayout(spacing: 10))
+                : AnyLayout(VStackLayout(spacing: 4))
+            label {
                 Text(emoji).font(.system(size: 30))
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(Pal.ink)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12)
             .glass(RoundedRectangle(cornerRadius: Theme.r(18), style: .continuous), interactive: true)
         }
         .buttonStyle(PressStyle())
+        .accessibilityLabel(title)
     }
 
     private func bounce() {
