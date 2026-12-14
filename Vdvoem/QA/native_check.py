@@ -376,7 +376,7 @@ def read_result(path,section):
         return {}
 
 def report_result(path,suffix,expected):
-    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|play|(?:audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
+    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
             "unknown simulated profile")
     summary=read_result(path,"summary")
     def count(k):
@@ -431,8 +431,12 @@ def test_shards(size):
     require(size=="large","unexpected Dynamic Type size")
     audits=tuple(t for t in TEST_IDS if t.startswith("testAccessibility"))
     flows=tuple(t for t in TEST_IDS if t!="testScreens" and t not in audits+MODULE_TESTS+PLAY_TESTS)
-    groups=[("flows",flows,240),("play",PLAY_TESTS,180),smoke]
-    groups.extend(("modules-"+str(i//8+1),MODULE_TESTS[i:i+8],180) for i in range(0,len(MODULE_TESTS),8))
+    # Give slow interaction scenarios their own result bundles before broad smoke.
+    groups=[("play-"+str(i//2+1), PLAY_TESTS[i:i+2], 220) for i in range(0,len(PLAY_TESTS),2)]
+    groups.extend([("flows",flows,300),smoke])
+    module_ranges=((0,8,180),(8,12,190),(12,16,190),(16,24,180))
+    groups.extend(("modules-"+str(i),MODULE_TESTS[a:b],limit)
+                  for i,(a,b,limit) in enumerate(module_ranges,1))
     groups.extend(("audit-"+str(i//4+1),audits[i:i+4],300) for i in range(0,len(audits),4))
     require(flows and audits and len(TEST_IDS)==len(set(TEST_IDS))
             and sorted(t for _,cases,_ in groups for t in cases)==sorted(TEST_IDS),"incomplete UI test plan")

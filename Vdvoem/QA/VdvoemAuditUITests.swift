@@ -254,7 +254,9 @@ final class VdvoemAuditUITests: XCTestCase {
             let cancel = app.buttons["Отмена"]
             guard cancel.isHittable else { XCTFail("VDQA:module:cancel"); return }
             cancel.tap()
-            expect(bar, NSPredicate(format: "exists == false"), "VDQA:module:cancel")
+            // The page and the form may have the same title (e.g. «Голосование»).
+            // Verify that the modal action disappears, not that every matching bar does.
+            expect(cancel, NSPredicate(format: "exists == false"), "VDQA:module:cancel")
             XCTAssertTrue(el.waitForExistence(timeout: 3), "VDQA:module:cancel")
         case .tap(let destination):
             guard el.isEnabled, reveal(el, in: app) else { XCTFail("VDQA:module:action"); return }
