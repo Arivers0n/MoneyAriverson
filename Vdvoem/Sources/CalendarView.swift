@@ -2,14 +2,15 @@ import SwiftUI
 
 struct CalendarView: View {
     @EnvironmentObject var store: Store
-    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var numberWidth: CGFloat = 28
+    @ScaledMetric(relativeTo: .caption) private var weekdayWidth: CGFloat = 25
     @State private var month = Date()
     @State private var selected = Date()
     @State private var adding = false
 
     private var cal: Calendar { Calendar.ru }
     private let weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
-    private var selectedInk: Color { colorScheme == .dark ? .black : .white }
+    private var dayWidth: CGFloat { max(44, max(numberWidth, weekdayWidth).rounded(.up)) }
 
     private func sentenceCase(_ value: String) -> String {
         value.prefix(1).uppercased() + String(value.dropFirst())
@@ -56,6 +57,8 @@ struct CalendarView: View {
                     Spacer()
                     Text(sentenceCase(month.formatted(Date.FormatStyle().locale(ruLocale).month(.wide).year())))
                         .font(.headline).multilineTextAlignment(.center)
+                        .foregroundStyle(Pal.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button { shift(1) } label: {
@@ -64,10 +67,12 @@ struct CalendarView: View {
                     .foregroundStyle(.primary).accessibilityLabel("Следующий месяц")
                     .accessibilityIdentifier("calendar.next")
                 }
+                // Keep all seven columns aligned; a large font scrolls instead of shrinking.
+                let gridWidth = dayWidth * 7 + 6
                 ViewThatFits(in: .horizontal) {
-                    monthGrid(cells, markers: markers).frame(minWidth: 314)
+                    monthGrid(cells, markers: markers).frame(minWidth: gridWidth)
                     ScrollView(.horizontal) {
-                        monthGrid(cells, markers: markers).frame(width: 314)
+                        monthGrid(cells, markers: markers).frame(width: gridWidth)
                     }
                 }
             }
@@ -92,16 +97,19 @@ struct CalendarView: View {
             }
             if evs.isEmpty && dueTasks.isEmpty {
                 Text("В этот день ничего не запланировано")
-                    .font(.subheadline).foregroundStyle(.primary.opacity(0.82)).multilineTextAlignment(.center)
+                    .font(.subheadline).foregroundStyle(Pal.ink2).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity).padding(20).card()
             }
             ForEach(evs) { e in
                 HStack(spacing: 12) {
                     Text(e.emoji).font(.title2)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(e.title).font(.body.weight(.medium))
+                        Text(e.title).font(.body.weight(.medium)).foregroundStyle(Pal.ink)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(e.yearly ? "каждый год" : e.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Pal.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     if store.data.events.contains(where: { $0.id == e.id }) {
@@ -137,11 +145,11 @@ struct CalendarView: View {
         VStack(spacing: 6) {
             HStack(spacing: 1) {
                 ForEach(weekdays, id: \.self) {
-                    Text($0).font(.caption.weight(.semibold)).foregroundStyle(.primary.opacity(0.82))
+                    Text($0).font(.caption.weight(.semibold)).foregroundStyle(Pal.ink2)
                         .frame(maxWidth: .infinity).accessibilityHidden(true)
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44), spacing: 1), count: 7), spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: dayWidth), spacing: 1), count: 7), spacing: 6) {
                 ForEach(cells.indices, id: \.self) { i in
                     if let day = cells[i] {
                         dayCell(day, has: markers.events.contains(day), hasTask: markers.tasks.contains(day))
@@ -160,20 +168,20 @@ struct CalendarView: View {
             VStack(spacing: 3) {
                 Text("\(cal.component(.day, from: d))")
                     .font(.body.weight(isToday ? .semibold : .regular))
-                    .lineLimit(1).minimumScaleFactor(0.70).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .foregroundStyle(isSel ? selectedInk : Color.primary)
+                    .monospacedDigit()
+                    .foregroundStyle(isSel ? Pal.card : Pal.ink)
                 HStack(spacing: 3) {
-                    if has { Circle().fill(isSel ? selectedInk : store.partnerColor).frame(width: 5, height: 5) }
-                    if hasTask { Circle().fill(isSel ? selectedInk : store.meColor).frame(width: 5, height: 5) }
+                    if has { Circle().fill(isSel ? Pal.card : Pal.partnerText).frame(width: 5, height: 5) }
+                    if hasTask { Capsule().fill(isSel ? Pal.card : Pal.meText).frame(width: 10, height: 5) }
                     if !has && !hasTask { Color.clear.frame(width: 5, height: 5) }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(isSel ? Color.primary : Color.clear, in: RoundedRectangle(cornerRadius: min(store.radius, 16), style: .continuous))
+            .background(isSel ? Pal.ink : Color.clear, in: RoundedRectangle(cornerRadius: min(store.radius, 16), style: .continuous))
             .overlay {
                 if isToday && !isSel {
                     RoundedRectangle(cornerRadius: min(store.radius, 16), style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.40), lineWidth: 1)
+                        .strokeBorder(Pal.faint, lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }

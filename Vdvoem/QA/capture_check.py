@@ -97,9 +97,10 @@ def confirmed_shot(device, plan, root):
         try:
             shot(device,plan,target)
             return target
-        except RuntimeError as err:
-            if attempt!=1 or str(err)!="no confirmed foreground fixture": raise
-            print("Foreground not established; retrying once with a fresh process")
+        except (RuntimeError, subprocess.TimeoutExpired) as err:
+            transient = isinstance(err, subprocess.TimeoutExpired) or str(err) == "no confirmed foreground fixture"
+            if attempt != 1 or not transient: raise
+            print("Simulator preview timed out; retrying once with a fresh process")
             run("xcrun","simctl","bootstatus",device,"-b",timeout=120)
     raise RuntimeError("no confirmed foreground fixture")
 

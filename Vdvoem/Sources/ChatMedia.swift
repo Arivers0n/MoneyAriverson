@@ -309,7 +309,7 @@ func mmss(_ s: Double) -> String {
 
 /// Столбики голоса: проигранная часть заливается цветом, рядом с головкой столбики «пружинят».
 struct WaveBars: View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @VDMotionActive private var motionActive
     let bars: [Int]
     let progress: Double
     let active: Bool
@@ -325,12 +325,12 @@ struct WaveBars: View {
                 ForEach(bars.indices, id: \.self) { i in
                     let f = Double(i) / Double(max(1, n - 1))
                     let played = f <= progress
-                    let near = active && !reduced ? max(0, 1 - abs(f - progress) * 9) : 0
+                    let near = active && motionActive ? max(0, 1 - abs(f - progress) * 9) : 0
                     let h = max(4, g.size.height * (0.16 + 0.84 * CGFloat(max(0, min(31, bars[i]))) / 31))
                     Capsule()
                         .fill(on.opacity(played ? 1 : 0.38))
                         .frame(width: w, height: h * (1 + 0.28 * CGFloat(near)))
-                        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: near > 0.2)
+                        .animation(motionActive ? .spring(response: 0.25, dampingFraction: 0.6) : nil, value: near > 0.2)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -347,7 +347,7 @@ func fallbackWave(_ id: UUID, bars: Int = 44) -> [Int] {
 }
 
 struct VoiceBubble: View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @ObservedObject private var mp = MediaPlayer.shared
     let m: ChatMessage
@@ -371,11 +371,11 @@ struct VoiceBubble: View {
                     Circle().fill(on)
                     Image(systemName: playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 14, weight: .bold)).foregroundStyle(c)
-                        .contentTransition(.symbolEffect(.replace))
+                        .contentTransition(motionActive ? .symbolEffect(.replace) : .identity)
                 }
                 .frame(width: 44, height: 44)
-                .scaleEffect(playing && !reduced ? 1.06 : 1)
-                .animation(.spring(response: 0.3, dampingFraction: 0.55), value: playing)
+                .scaleEffect(playing && motionActive ? 1.06 : 1)
+                .animation(motionActive ? .spring(response: 0.3, dampingFraction: 0.55) : nil, value: playing)
             }.buttonStyle(PressStyle())
             .accessibilityLabel(playing ? "Остановить запись" : "Воспроизвести запись")
             VStack(alignment: .leading, spacing: 3) {
@@ -386,7 +386,7 @@ struct VoiceBubble: View {
                             if playing { mp.seek(id: m.id, fraction: Double(v.location.x / max(1, g.size.width))) }
                         })
                 }.frame(minWidth: 48, maxWidth: 150, minHeight: 26, maxHeight: 26)
-                Text(mmss(playing ? left : (m.dur ?? 0))).font(.caption2.monospacedDigit()).foregroundStyle(on.opacity(0.85))
+                Text(mmss(playing ? left : (m.dur ?? 0))).font(.caption2.monospacedDigit()).foregroundStyle(on)
                     .contentTransition(.numericText())
             }
         }
@@ -397,15 +397,16 @@ struct VoiceBubble: View {
 
 /// Живая запись: пульсирующая точка и бегущие столбики голоса.
 struct RecordingWave: View {
+    @VDMotionActive private var motionActive
     @ObservedObject var voice: VoiceRecorder
     let color: Color
 
     var body: some View {
         HStack(spacing: 10) {
             Circle().fill(.red).frame(width: 9, height: 9)
-                .scaleEffect(1 + voice.level * 0.8)
-                .shadow(color: .red.opacity(0.6), radius: 4 + voice.level * 6)
-                .animation(.easeOut(duration: 0.08), value: voice.level)
+                .scaleEffect(motionActive ? 1 + voice.level * 0.8 : 1)
+                .shadow(color: .red.opacity(0.6), radius: motionActive ? 4 + voice.level * 6 : 0)
+                .animation(motionActive ? .easeOut(duration: 0.08) : nil, value: voice.level)
             Text(mmss(voice.seconds)).font(.body.monospacedDigit())
             GeometryReader { g in
                 let step = max(0, g.size.width) / CGFloat(max(1, voice.live.count))
@@ -416,7 +417,7 @@ struct RecordingWave: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .animation(.linear(duration: 0.05), value: voice.live)
+                .animation(motionActive ? .linear(duration: 0.05) : nil, value: voice.live)
             }
             .frame(height: 26)
         }

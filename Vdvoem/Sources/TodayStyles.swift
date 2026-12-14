@@ -417,7 +417,13 @@ struct TaskCheckRow: View {
     var body: some View {
         Button {
             guard let i = store.data.tasks.firstIndex(where: { $0.id == task.id }) else { return }
-            withAnimation(Motion.spring) { store.data.tasks[i].done.toggle() }
+            let done = !store.data.tasks[i].done
+            withAnimation(Motion.spring) { store.data.tasks[i].done = done }
+            if done {
+                Notifier.cancel(task.id.uuidString)
+            } else if store.p.notifications, let due = store.data.tasks[i].due {
+                Notifier.schedule(id: task.id.uuidString, title: "Задача", body: store.data.tasks[i].title, at: due)
+            }
             store.tap()
             store.sfx(.done)
         } label: {

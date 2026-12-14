@@ -75,8 +75,10 @@ struct ChatView: View {
         return VStack(spacing: 4) {
             if prev.map({ !Calendar.current.isDate($0.date, inSameDayAs: m.date) }) ?? true {
                 Text(m.date, format: .dateTime.day().month(.wide).year())
-                    .font(.caption.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Pal.card, in: Capsule())
+                    .font(.caption.weight(.medium)).foregroundStyle(Pal.ink2)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Pal.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.vertical, 8)
             }
             HStack(spacing: 0) {
@@ -86,7 +88,7 @@ struct ChatView: View {
                     else { textBubble(m) }
                     if showTime {
                         Text(m.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.caption2).foregroundStyle(Pal.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Pal.card, in: Capsule())
                             .padding(.bottom, 4)
@@ -105,7 +107,7 @@ struct ChatView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(color, in: RoundedRectangle(cornerRadius: bubbleRadius(), style: .continuous))
-            .foregroundStyle(mine ? store.meColor.onAccent : Color.primary)
+            .foregroundStyle(mine ? store.meColor.onAccent : Pal.ink)
             .overlay(alignment: mine ? .bottomLeading : .bottomTrailing) {
                 if m.liked == true {
                     Image(systemName: "heart.fill").font(.system(size: 13)).foregroundStyle(Color(hex: "D52554"))
@@ -130,9 +132,11 @@ struct ChatView: View {
     private var composer: some View {
         VStack(spacing: 4) {
             if sync.status != .live {
-                Text(sync.status == .notPaired ? "Локальный чат · сообщения не отправляются" : sync.statusText)
-                    .font(.footnote.weight(.medium))
+                let local = size.isAccessibilitySize ? "Локально, без отправки" : "Локальный чат · сообщения не отправляются"
+                Text(sync.status == .notPaired ? local : sync.statusText)
+                    .font(.footnote.weight(.medium)).foregroundStyle(Pal.ink2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .background(Pal.card, in: RoundedRectangle(cornerRadius: 14))
             }
@@ -182,9 +186,12 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("Автор: \(store.name(sender))")
             }
-            TextField("Сообщение", text: $text, axis: .vertical)
-                .lineLimit(1...4)
-                .padding(.horizontal, 16).padding(.vertical, 11)
+            TextField("Сообщение", text: $text,
+                      prompt: Text(size.isAccessibilitySize ? "Текст" : "Сообщение").foregroundColor(Pal.muted),
+                      axis: .vertical)
+                .foregroundStyle(Pal.ink)
+                .lineLimit(1...(size.isAccessibilitySize ? 2 : 4))
+                .padding(.horizontal, size.isAccessibilitySize ? 10 : 16).padding(.vertical, 11)
                 .frame(minHeight: 44)
                 .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: store.glassTint)
             if empty && sync.isPaired && sync.status != .waitingPartner && Demo.screen == nil {

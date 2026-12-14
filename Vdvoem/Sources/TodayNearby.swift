@@ -262,6 +262,7 @@ struct TodayNearby: View {
             NavigationLink { SleepView() } label: {
                 row("moon.stars", "Сон", store.sleepLine, color: pal.meText)
             }
+            .accessibilityIdentifier("nearby.sleep")
         }
         .buttonStyle(PressStyle())
     }

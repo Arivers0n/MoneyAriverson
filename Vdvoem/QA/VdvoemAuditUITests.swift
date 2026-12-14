@@ -94,7 +94,7 @@ final class VdvoemAuditUITests: XCTestCase {
     @MainActor func testCompletedRemainRecoverable() {
         let app = open("tasks")
         defer { app.terminate() }
-        let toggle = identified("tasks.completed", in: app)
+        let toggle = app.buttons["tasks.completed"]
         let finished = app.buttons["Вернуть задачу в активные"]
         guard reveal(toggle, in: app) else { XCTFail("VDQA:task:start missing"); return }
         XCTAssertFalse(finished.exists)
@@ -102,12 +102,36 @@ final class VdvoemAuditUITests: XCTestCase {
         XCTAssertTrue(finished.waitForExistence(timeout: 5), "VDQA:task:expand")
         toggle.tap()
         expect(finished, NSPredicate(format: "exists == false"), "VDQA:task:collapse")
+        guard reveal(toggle, in: app) else { XCTFail("VDQA:task:collapsed button hidden"); return }
         toggle.tap()
         guard reveal(finished, in: app) else { XCTFail("VDQA:task:restore hidden"); return }
         capture("tasks-expanded")
         finished.tap()
         expect(toggle, NSPredicate(format: "exists == false"), "VDQA:task:reopen")
         XCTAssertTrue(named("Позвонить маме", in: app).waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testDockKeepsLastCardReachable() {
+        let app = open("today-root")
+        defer { app.terminate() }
+        let sleep = identified("nearby.sleep", in: app)
+        let tab = identified("tab.today", in: app)
+        let expand = app.buttons["tab.expand"]
+        let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+        func visibleAboveDock() -> Bool {
+            guard sleep.exists && sleep.isHittable else { return false }
+            guard isPhone else { return true }
+            let bar = expand.exists && expand.isHittable ? expand : tab
+            return bar.exists && bar.isHittable && sleep.frame.maxY <= bar.frame.minY + 1
+        }
+        for _ in 0..<4 {
+            if visibleAboveDock() { break }
+            app.swipeUp()
+        }
+        guard sleep.exists && sleep.isHittable else { XCTFail("VDQA:dock:last-card-hidden"); return }
+        XCTAssertTrue(visibleAboveDock(), "VDQA:dock:overlap")
+        sleep.tap()
+        XCTAssertTrue(app.navigationBars["Сон"].waitForExistence(timeout: 5), "VDQA:dock:destination")
     }
 
     @MainActor func testWishReservationVisibility() {
@@ -132,6 +156,26 @@ final class VdvoemAuditUITests: XCTestCase {
         XCTAssertTrue(named("Лампа с тёплым светом", in: app).exists)
         XCTAssertFalse(named("Бумажная карта", in: app).exists)
         capture("wishes-partner")
+    }
+
+    @MainActor func testPaletteSwitchAndUndo() {
+        let app = open("appearance")
+        defer { app.terminate() }
+        let lagoon = app.buttons["appearance.palette.lagoon"]
+        let malachite = app.buttons["appearance.palette.malachite"]
+        guard reveal(malachite, in: app) else { XCTFail("VDQA:palette:missing"); return }
+        XCTAssertTrue(lagoon.isSelected, "VDQA:palette:initial")
+        malachite.tap()
+        expect(malachite, NSPredicate(format: "isSelected == true"), "VDQA:palette:changed")
+        XCTAssertFalse(lagoon.isSelected)
+        let undo = app.buttons["appearance.revertTheme"]
+        guard reveal(undo, in: app) else { XCTFail("VDQA:palette:undo-hidden"); return }
+        undo.tap()
+        for _ in 0..<4 {
+            if lagoon.exists && lagoon.isHittable { break }
+            app.swipeDown()
+        }
+        expect(lagoon, NSPredicate(format: "isSelected == true"), "VDQA:palette:restored")
     }
 
     @MainActor private func audit(_ screen: String) throws {

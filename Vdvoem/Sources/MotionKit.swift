@@ -112,11 +112,12 @@ struct HoldTrash: View {
         .frame(width: 44, height: 44)
         .contentShape(Circle())
         .scaleEffect(pressing && !reduced ? 1.08 : 1)
-        .animation(Motion.bouncy, value: pressing)
+        .animation(reduced ? nil : Motion.bouncy, value: pressing)
         .onLongPressGesture(minimumDuration: hold, maximumDistance: 30, pressing: { p in
             pressing = p
-            if p { withAnimation(.linear(duration: hold)) { progress = 1 } }
-            else { withAnimation(Motion.curve(0.2)) { progress = 0 } }
+            withAnimation(reduced ? nil : .linear(duration: p ? hold : 0.16)) {
+                progress = p ? 1 : 0
+            }
         }, perform: {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             action()
@@ -144,42 +145,71 @@ struct CheckShape: Shape {
 }
 
 struct DrawnCheck: View {
+    @VDMotionActive private var motionActive
     let done: Bool
     let color: Color
     var size: CGFloat = 26
     var body: some View {
         ZStack {
             Circle().stroke(Color.secondary.opacity(0.55), lineWidth: 1.6).opacity(done ? 0 : 1)
-            Circle().fill(color).scaleEffect(done ? 1 : 0.2).opacity(done ? 1 : 0)
+            Circle().fill(color).scaleEffect(done || !motionActive ? 1 : 0.2).opacity(done ? 1 : 0)
             CheckShape().trim(from: 0, to: done ? 1 : 0)
                 .stroke(.white, style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round, lineJoin: .round))
-                .animation(.easeOut(duration: 0.22).delay(done ? 0.08 : 0), value: done)
+                .animation(motionActive ? .easeOut(duration: 0.22).delay(done ? 0.08 : 0) : nil, value: done)
         }
         .frame(width: size, height: size)
-        .animation(Motion.bouncy, value: done)
+        .animation(motionActive ? Motion.bouncy : nil, value: done)
     }
 }
 
 // MARK: - Блик по тексту (ожидание)
 
+/// Только блик, без повторного создания содержимого. Когда вкладка скрыта,
+/// слой целиком удаляется, так что повтор не переживает уход с экрана.
+struct VDShine: View {
+    @VDMotionActive private var motionActive
+    let strength: Double
+    let width: CGFloat
+    let duration: Double
+
+    var body: some View {
+        if motionActive {
+            Stripe(strength: strength, width: width, duration: duration)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private struct Stripe: View {
+        let strength: Double
+        let width: CGFloat
+        let duration: Double
+        @State private var end = false
+
+        var body: some View {
+            GeometryReader { g in
+                LinearGradient(colors: [.clear, Color.white.opacity(strength), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: g.size.width * width)
+                    .offset(x: g.size.width * (end ? 1 : -width))
+            }
+            .clipped()
+            .onAppear {
+                withAnimation(.linear(duration: duration).repeatForever(autoreverses: false)) { end = true }
+            }
+            .onDisappear { end = false }
+        }
+    }
+}
+
 struct ShimmerText: ViewModifier {
     var active = true
-    @State private var phase: CGFloat = -0.6
     func body(content: Content) -> some View {
-        if active && !Motion.reduced {
-            content
-                .overlay {
-                    GeometryReader { g in
-                        LinearGradient(colors: [.clear, Color.white.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: g.size.width * 0.5)
-                            .offset(x: g.size.width * phase)
-                    }
-                    .mask(content)
-                    .allowsHitTesting(false)
-                }
-                .onAppear { withAnimation(.linear(duration: 1.7).repeatForever(autoreverses: false)) { phase = 1.1 } }
-        } else {
-            content
+        content.overlay {
+            if active {
+                VDShine(strength: 0.85, width: 0.5, duration: 1.7).mask(content)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
     }
 }
@@ -199,10 +229,11 @@ struct DoubleTapHeart: ViewModifier {
         content
             .overlay {
                 ZStack {
-                    HeartBurst(trigger: burst).allowsHitTesting(false)
+                    if !reduced { HeartBurst(trigger: burst).allowsHitTesting(false).accessibilityHidden(true) }
                     Image(systemName: "heart.fill").font(.system(size: 64)).foregroundStyle(Color(hex: "F43F5E"))
                         .shadow(color: .black.opacity(0.25), radius: 8)
-                        .scaleEffect(pop ? 1 : 0.2).opacity(pop ? 1 : 0).allowsHitTesting(false)
+                        .scaleEffect(pop && !reduced ? 1 : 0.2).opacity(pop && !reduced ? 1 : 0)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .onTapGesture(count: 2) {

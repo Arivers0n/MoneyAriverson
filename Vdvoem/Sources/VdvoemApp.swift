@@ -126,20 +126,25 @@ struct RootView: View {
     var body: some View {
         GeometryReader { proxy in
             let rail = proxy.size.width >= 760 && !type.isAccessibilitySize
-            HStack(spacing: 0) {
-                if rail {
-                    VDSidebar(tabs: tabs, selected: selection, expanded: proxy.size.width >= 940)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if rail {
+                        VDSidebar(tabs: tabs, selected: selection, expanded: proxy.size.width >= 940)
+                    }
+                    pages.modifier(VDNoBottomHaze())
+                        .clipped()
                 }
-                pages.modifier(VDNoBottomHaze())
-            }
-            .background(backdrop)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if !rail && !typing && !dock.hidden {
+                    // A separate dock row gives scrollable content a hard lower edge.
+                    // A safe-area overlay lets the glass sample text on some iOS 26 screens.
                     GlassDock(tabs: tabs, selected: selection)
                         .frame(maxWidth: 580)
                         .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
                 }
             }
+            .background(backdrop)
             .onChange(of: rail) { _, visible in
                 if visible && dock.editing { dock.edit(false, haptics: false) }
                 dock.set(false, haptics: false)

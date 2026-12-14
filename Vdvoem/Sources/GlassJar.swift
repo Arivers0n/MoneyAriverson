@@ -71,6 +71,7 @@ private struct JarLid: View {
 }
 
 struct GlassJar: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @Environment(\.colorScheme) private var scheme
     let balls: [JarBall]            // по времени, старые первыми
@@ -106,16 +107,20 @@ struct GlassJar: View {
                 Ellipse().fill(RadialGradient(colors: [Color.black.opacity(0.22), .clear], center: .center, startRadius: 0, endRadius: jw * 0.5))
                     .frame(width: jw * 1.05, height: 22).offset(y: jh / 2 + 12)
                 jar(jw: jw, jh: jh)
-                    .rotationEffect(.degrees(Double(tilt) * 7), anchor: .bottom)
-                    .animation(dragging ? .interactiveSpring(response: 0.18, dampingFraction: 0.9) : Motion.bouncy, value: tilt)
+                    .rotationEffect(.degrees(motionActive ? Double(tilt) * 7 : 0), anchor: .bottom)
+                    .animation(motionActive ? (dragging ? .interactiveSpring(response: 0.18, dampingFraction: 0.9) : Motion.bouncy) : nil, value: tilt)
             }
             .frame(width: g.size.width, height: g.size.height)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { v in dragging = true; tilt = max(-1, min(1, v.translation.width / 90)) }
-                    .onEnded { _ in dragging = false; tilt = 0 }
+                    .onEnded { _ in dragging = false; tilt = 0 },
+                including: motionActive ? .all : .none
             )
+            .onChange(of: motionActive) { _, enabled in
+                if !enabled { dragging = false; tilt = 0 }
+            }
         }
         .frame(height: 340)
         .accessibilityLabel("Банка настроения")
@@ -148,7 +153,7 @@ struct GlassJar: View {
                     marble(i, b, t: t, jw: jw, jh: jh)
                 }
             }
-            .animation(.interpolatingSpring(stiffness: 120, damping: 11), value: shown.count)
+            .animation(motionActive ? .interpolatingSpring(stiffness: 120, damping: 11) : nil, value: shown.count)
         }
         .frame(width: jw, height: jh)
     }
@@ -157,7 +162,7 @@ struct GlassJar: View {
         let p = spot(i, b, jw: jw, jh: jh)
         let bob = CGFloat(sin(t * 0.9 + Double(i) * 0.9)) * 1.4
         let sway = CGFloat(cos(t * 0.7 + Double(i) * 1.3)) * 0.8 + tilt * CGFloat(i % 5) * 1.2
-        let ins = AnyTransition.move(edge: .top).combined(with: .opacity)
+        let ins = motionActive ? AnyTransition.move(edge: .top).combined(with: .opacity) : .identity
         return MoodMarble(color: Color(hex: moodOf(b.mood).hex), ring: store.color(b.who), d: d)
             .position(x: p.x + sway, y: p.y + bob)
             .transition(ins)

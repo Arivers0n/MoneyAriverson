@@ -528,6 +528,46 @@ struct GlassDock: View {
     private var shown: [AppTab] { dock.editing ? live + (more.map { [$0] } ?? []) : tabs }
 
     var body: some View {
+        if type.isAccessibilitySize {
+            accessibleMenu
+        } else {
+            standardDock
+        }
+    }
+
+    private var accessibleMenu: some View {
+        Menu {
+            ForEach(tabs) { t in
+                Button {
+                    if selected != t.id { store.tap() }
+                    selected = t.id
+                } label: {
+                    Label(t.title, systemImage: t.id == selected ? "checkmark" : t.symbol)
+                }
+                .accessibilityAddTraits(t.id == selected ? .isSelected : [])
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "square.grid.2x2").accessibilityHidden(true)
+                Text("Разделы").fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote).accessibilityHidden(true)
+            }
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+            .background(Pal.card, in: RoundedRectangle(cornerRadius: 18))
+            .contentShape(Rectangle())
+        }
+        .padding(.horizontal, 16)
+        .accessibilityLabel("Разделы")
+        .accessibilityValue(tabs.first(where: { $0.id == selected })?.title ?? "")
+        .accessibilityIdentifier("tab.accessibleMenu")
+    }
+
+    private var standardDock: some View {
         VStack(spacing: 10) {
             if dock.editing { donePill.transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)) }
             GeometryReader { geo in
@@ -635,6 +675,7 @@ struct GlassDock: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(t.title). Развернуть панель")
+        .accessibilityIdentifier("tab.expand")
     }
 
     // MARK: Кнопка «Готово» в режиме правки

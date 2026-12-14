@@ -650,6 +650,7 @@ struct AppearanceView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(PressStyle())
+        .accessibilityIdentifier("appearance.palette." + t.id)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 

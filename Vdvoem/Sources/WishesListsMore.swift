@@ -333,9 +333,13 @@ struct MoreView: View {
             ? AnyLayout(VStackLayout(spacing: 6))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Image(systemName: symbol).font(.headline).frame(width: 24).accessibilityHidden(true)
+            Image(systemName: symbol).font(.headline).foregroundStyle(Pal.meText)
+                .frame(minWidth: 24).accessibilityHidden(true)
             Text(title)
                 .font(stacked ? .caption.weight(.medium) : .body.weight(.medium))
+                .foregroundStyle(Pal.ink)
+                .lineLimit(nil)
+                .multilineTextAlignment(stacked ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 8)
@@ -353,10 +357,10 @@ struct MoreView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 ArtIcon(symbol: module.icon, color: Color(hex: module.hex), size: 19)
-                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
                 Spacer(minLength: 2)
                 if module == .question && !answeredToday {
-                    Circle().fill(store.partnerColor).frame(width: 9, height: 9)
+                    Circle().fill(Pal.partnerText).frame(width: 9, height: 9)
                 }
                 if module.locked { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(Pal.faint) }
                 if store.bar.contains(module) {
@@ -364,8 +368,11 @@ struct MoreView: View {
                 }
             }
             Text(module.title).font(.subheadline.weight(.semibold))
+                .foregroundStyle(Pal.ink)
+                .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
             Text(module.subtitle).font(.caption).foregroundStyle(Pal.muted)
+                .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(.leading)

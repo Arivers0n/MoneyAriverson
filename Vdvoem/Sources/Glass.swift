@@ -39,15 +39,28 @@ extension EnvironmentValues {
     }
 }
 
-/// Анимация по времени: стоит на паузе, если вкладка скрыта или приложение свернуто; кадров не больше `fps`.
-struct LiveTimeline<Content: View>: View {
+/// Единый живой флаг для декоративного движения. Изменения системной настройки
+/// учитываются сразу, в том числе у вкладок, которые остаются в иерархии.
+@propertyWrapper
+struct VDMotionActive: DynamicProperty {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.screenActive) private var active
     @Environment(\.scenePhase) private var phase
+
+    var wrappedValue: Bool { active && phase == .active && !reduced }
+}
+
+/// Только для декоративных эффектов, не для часов или таймеров.
+/// В покое показываем один и тот же кадр, даже при обновлении родителя.
+struct LiveTimeline<Content: View>: View {
+    @VDMotionActive private var motionActive
     var fps: Double = 30
     @ViewBuilder let content: (Date) -> Content
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / max(1, fps), paused: reduced || !active || phase != .active)) { tl in content(tl.date) }
+        let running = motionActive
+        TimelineView(.animation(minimumInterval: 1 / max(1, fps), paused: !running)) { tl in
+            content(running ? tl.date : Date(timeIntervalSinceReferenceDate: 0))
+        }
     }
 }
 
@@ -101,12 +114,13 @@ extension View {
 
 /// Покачивание значков в режиме правки — как на рабочем столе iOS. Считается от времени, поэтому гладкое и без накопления состояния.
 struct Jiggle: ViewModifier {
+    @VDMotionActive private var motionActive
     let on: Bool
     let seed: Double
     func body(content: Content) -> some View {
-        if on && !Motion.reduced {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-                let t = ctx.date.timeIntervalSinceReferenceDate
+        if on && motionActive {
+            LiveTimeline { date in
+                let t = date.timeIntervalSinceReferenceDate
                 content.rotationEffect(.degrees(sin(t * 19 + seed) * 1.7))
                     .offset(y: CGFloat(sin(t * 23 + seed * 1.7)) * 0.6)
             }

@@ -209,7 +209,7 @@ def create_device(family,runtime,options):
 # labels, names, UUIDs, paths, attachments or messages to the workflow log.
 TEST_IDS = (
     "testScreens", "testCalendarSelection", "testCompletedRemainRecoverable",
-    "testWishReservationVisibility", "testAccessibilityToday", "testAccessibilityCalendar",
+    "testDockKeepsLastCardReachable", "testPaletteSwitchAndUndo", "testWishReservationVisibility", "testAccessibilityToday", "testAccessibilityCalendar",
     "testAccessibilityTasks", "testAccessibilityWishes", "testAccessibilityChat",
     "testAccessibilityMore", "testAccessibilityAppearance", "testAccessibilityStatus",
 )
@@ -217,6 +217,8 @@ SAFE_TEST = re.compile(r"(?<![a-zA-Z0-9_])("+"|".join(TEST_IDS)+r")(?![a-zA-Z0-9
 SAFE_STAGE = re.compile(
     r"(?<![a-zA-Z0-9_])VDQA:((?:today-root|tasks|calendar|wishes|more|appearance|chat|status)"
     r":(?:dark|light):(?:portrait|landscape):(?:marker|frame|orientation|appearance|myStatus|chat|hug)"
+    r"|dock:(?:last-card-hidden|missing|overlap|destination)"
+    r"|palette:(?:missing|initial|changed|undo-hidden|restored)"
     r"|(?:calendar|task|wish|launch):(?:start|select|previous|next|expand|collapse|reopen|me|partner|foreground|restore))"
     r"(?![a-zA-Z0-9_])"
 )
@@ -268,7 +270,7 @@ def read_result(path,section):
         return {}
 
 def report_result(path,suffix,expected):
-    require(suffix in ("phone-large","phone-accessibility-extra-large","pad-large","pad-accessibility-extra-large"),
+    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|audit-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
             "unknown simulated profile")
     summary=read_result(path,"summary")
     def count(k):
@@ -308,15 +310,51 @@ def report_result(path,suffix,expected):
     if not summary:
         print("XCFAIL",suffix,"runner","missing-summary")
         return False
-    if not states:
-        print("XCRESULT",suffix,"no individual test nodes; using exact summary counts")
-    missing=sorted(set(expected)-set(states)) if states else []
+    # Counts alone cannot prove that -only-testing selected the intended methods.
+    missing=sorted(set(expected)-set(states))
     if missing: print("XCFAIL",suffix,"runner","tests-not-run",",".join(missing))
     return (summary.get("result") in ("Passed","Succeeded","Success") and passed==total==len(expected)
             and failed==0 and skipped in (None,0) and not failures and not missing
-            and (not states or all(states.get(k)=="Passed" for k in expected)))
+            and set(states)==set(expected) and all(states[k]=="Passed" for k in expected))
+
+def test_shards(size):
+    # A cold iPad can spend several minutes just launching the 18 smoke fixtures.
+    # Keep completed tests readable even when an unrelated invocation times out.
+    smoke=("screens",("testScreens",),300)
+    if size=="accessibility-extra-large": return [smoke]
+    require(size=="large","unexpected Dynamic Type size")
+    audits=tuple(t for t in TEST_IDS if t.startswith("testAccessibility"))
+    flows=tuple(t for t in TEST_IDS if t!="testScreens" and t not in audits)
+    groups=[("flows",flows,240),smoke]
+    groups.extend(("audit-"+str(i//4+1),audits[i:i+4],300) for i in range(0,len(audits),4))
+    require(flows and audits and len(TEST_IDS)==len(set(TEST_IDS))
+            and sorted(t for _,cases,_ in groups for t in cases)==sorted(TEST_IDS),"incomplete UI test plan")
+    return groups
+
+def run_shard(project,common,results,suffix,expected,limit):
+    bundle=results/(suffix+".xcresult")
+    action=["-resultBundlePath",bundle]
+    action.extend("-only-testing:VdvoemAuditUITests/VdvoemAuditUITests/"+name for name in expected)
+    print("XCSHARD",suffix,"expected",len(expected),"limit",limit)
+    ok=False
+    try:
+        # Do not publish console snapshots or simulator paths in the workflow log.
+        proc=subprocess.run([str(x) for x in (*common,*action,"test-without-building")],
+                            cwd=project,env=ENV,stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,timeout=limit,check=False)
+        ok=proc.returncode==0
+        if not ok: print("XCFAIL",suffix,"runner","test-exit",int(proc.returncode))
+    except subprocess.TimeoutExpired:
+        print("XCFAIL",suffix,"runner","execution-timeout")
+    except OSError:
+        print("XCFAIL",suffix,"runner","unable-to-start")
+    complete=report_result(bundle,suffix,expected)
+    return ok and complete
 
 def simulator_tests(project,derived,results):
+    ui=(project/"AuditUITests"/"VdvoemAuditUITests.swift").read_text(encoding="utf-8-sig")
+    require(sorted(re.findall(r"\bfunc\s+(test\w+)\s*\(",ui))==sorted(TEST_IDS),
+            "XCTest methods and sharded plan differ")
     generate(project)
     inventory=list(devices())
     require({x[0] for x in inventory}=={"phone","pad"},"missing device family")
@@ -334,29 +372,14 @@ def simulator_tests(project,derived,results):
                 run(*common,"build-for-testing",cwd=project,timeout=900)
             for size in ("large","accessibility-extra-large"):
                 run("xcrun","simctl","ui",udid,"content_size",size)
-                suffix=family+"-"+size
-                bundle=results/(suffix+".xcresult")
-                action=["-resultBundlePath",bundle]
-                if size!="large":
-                    action+=["-only-testing:VdvoemAuditUITests/VdvoemAuditUITests/testScreens"]
-                expected=TEST_IDS if size=="large" else ("testScreens",)
-                ok=False
-                try:
-                    # Do not publish console snapshots or simulator paths in the workflow log.
-                    proc=subprocess.run([str(x) for x in (*common,*action,"test-without-building")],
-                                        cwd=project,env=ENV,stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL,timeout=600,check=False)
-                    ok=proc.returncode==0
-                    if not ok: print("XCFAIL",suffix,"runner","test-exit",int(proc.returncode))
-                except subprocess.TimeoutExpired:
-                    print("XCFAIL",suffix,"runner","execution-timeout")
-                except OSError:
-                    print("XCFAIL",suffix,"runner","unable-to-start")
-                complete=report_result(bundle,suffix,expected)
-                if ok and complete: print("PASS UI",suffix)
-                else:
-                    failed.append(suffix)
-                    print("FAIL UI",suffix)
+                profile=family+"-"+size
+                passed=True
+                for name,expected,limit in test_shards(size):
+                    suffix=profile+"-"+name
+                    if not run_shard(project,common,results,suffix,expected,limit):
+                        failed.append(suffix)
+                        passed=False
+                print("PASS UI" if passed else "FAIL UI",profile)
         finally:
             # Only UUIDs returned from this run's own simctl create. Never touch pre-existing devices.
             subprocess.run(["xcrun","simctl","shutdown",udid],env=ENV,check=False,timeout=90)

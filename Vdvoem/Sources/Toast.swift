@@ -54,26 +54,10 @@ struct ToastHost: View {
 
 /// Серая заглушка с бегущим бликом — пока грузится картинка.
 struct SkeletonBox: View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.screenActive) private var active
-    @State private var on = false
-
     var body: some View {
         Rectangle()
             .fill(Color.gray.opacity(0.14))
-            .overlay(
-                GeometryReader { g in
-                    LinearGradient(colors: [.clear, Color.white.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: g.size.width * 0.6)
-                        .offset(x: on ? g.size.width : -g.size.width * 0.6)
-                }
-                .clipped()
-            )
-            .onChange(of: active && !reduced, initial: true) { _, enabled in
-                on = false
-                if enabled {
-                    withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { on = true }
-                }
-            }
+            .overlay { VDShine(strength: 0.35, width: 0.6, duration: 1.2) }
+            .accessibilityHidden(true)
     }
 }

@@ -556,6 +556,7 @@ func hoursText(_ h: Double) -> String {
 struct StatusSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
     @State private var picked: StatusKind?
     @State private var customTitle = ""
     @State private var customEmoji = ""
@@ -574,13 +575,18 @@ struct StatusSheet: View {
         return picked.id != "custom" || !customTitle.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    private var statusColumns: [GridItem] {
+        let minimum: CGFloat = type.isAccessibilitySize ? 190 : (type >= .xLarge ? 125 : 94)
+        return [GridItem(.adaptive(minimum: minimum), spacing: 10, alignment: .top)]
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     customCard
                     if !store.recentCustomStatuses.isEmpty { recent }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    LazyVGrid(columns: statusColumns, spacing: 10) {
                         ForEach(statusKinds) { k in presetTile(k) }
                     }
                     photoCard
@@ -593,10 +599,17 @@ struct StatusSheet: View {
                     if let error { Text(error).font(.footnote).foregroundStyle(.red) }
                     Button { Task { await send() } } label: {
                         HStack(spacing: 8) {
-                            if sending { ProgressView().tint(store.meColor.onAccent) }
+                            if sending { ProgressView().tint(.primary) }
                             Text(sending ? "Отправляю…" : "Поставить статус")
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .bigButton().opacity(canSend ? 1 : 0.4)
+                        .font(.headline)
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .foregroundStyle(canSend && !sending ? store.meColor.onAccent : Color.primary)
+                        .background(canSend && !sending ? store.meColor : Pal.field,
+                                    in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
                     }
                     .buttonStyle(PressStyle())
                     .disabled(!canSend || sending)
@@ -646,8 +659,12 @@ struct StatusSheet: View {
                 Text("Свой статус").font(.subheadline.weight(.semibold))
                 Spacer()
             }
-            HStack(spacing: 10) {
+            let editor = type.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 10))
+            editor {
                 TextField("🙂", text: $customEmoji)
+                    .accessibilityLabel("Эмодзи статуса")
                     .font(.system(size: 26)).multilineTextAlignment(.center)
                     .frame(width: 56, height: 52)
                     .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
@@ -656,8 +673,9 @@ struct StatusSheet: View {
                         if v.count > 1 { customEmoji = String(v.suffix(1)) }
                         if !v.isEmpty { select(customStatusKind) }
                     }
-                TextField("Например: грущу, пишу диплом…", text: $customTitle)
-                    .padding(.horizontal, 14).frame(height: 52)
+                TextField("Название статуса", text: $customTitle, axis: .vertical)
+                    .lineLimit(1...4)
+                    .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 52)
                     .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
                     .onChange(of: customTitle) { _, v in if !v.isEmpty { select(customStatusKind) } }
             }
@@ -710,8 +728,10 @@ struct StatusSheet: View {
             VStack(spacing: 6) {
                 Image(systemName: k.symbol).font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Color(hex: k.hex)).frame(height: 28)
-                Text(k.title).font(.caption2.weight(.medium)).foregroundStyle(.primary)
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(k.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12)
             .background(on ? Color(hex: k.hex).opacity(0.22) : Pal.card,

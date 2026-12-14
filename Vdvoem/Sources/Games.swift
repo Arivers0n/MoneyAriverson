@@ -44,6 +44,7 @@ extension Store {
 // MARK: - Список игр
 
 struct GamesView: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @EnvironmentObject var sync: SyncEngine
     @State private var openID: UUID?
@@ -66,10 +67,10 @@ struct GamesView: View {
                     } label: { kindTile(k, locked: locked) }
                     .buttonStyle(PressStyle())
                     .disabled(locked)
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 18)
-                    .scaleEffect(appeared ? 1 : 0.94)
-                    .animation(Motion.spring.delay(Double(idx) * 0.035), value: appeared)
+                    .opacity(appeared || !motionActive ? 1 : 0)
+                    .offset(y: appeared || !motionActive ? 0 : 12)
+                    .scaleEffect(appeared || !motionActive ? 1 : 0.97)
+                    .animation(motionActive ? Motion.curve(0.28).delay(Double(min(idx, 6)) * 0.03) : nil, value: appeared)
                 }
             }
 
@@ -136,8 +137,8 @@ struct GamesView: View {
         }
         .padding(.vertical, 16)
         .card()
-        .animation(Motion.spring, value: a)
-        .animation(Motion.spring, value: b)
+        .animation(motionActive ? Motion.spring : nil, value: a)
+        .animation(motionActive ? Motion.spring : nil, value: b)
     }
 
     private func side(_ w: Who, n: Int, leads: Bool) -> some View {
@@ -187,6 +188,7 @@ struct GamesView: View {
 // MARK: - Партия
 
 struct MatchView: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @EnvironmentObject var sync: SyncEngine
     @Environment(\.dismiss) private var dismiss
@@ -282,7 +284,7 @@ struct MatchView: View {
 
     private func tryMove(_ m: GameMatch, _ index: Int) {
         guard canTap(m) else { return }
-        withAnimation(Motion.spring) { store.move(m.id, index, by: m.turn) }
+        withAnimation(motionActive ? Motion.spring : nil) { store.move(m.id, index, by: m.turn) }
     }
 
     @ViewBuilder

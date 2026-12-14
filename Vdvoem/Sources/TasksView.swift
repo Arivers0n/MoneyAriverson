@@ -37,19 +37,35 @@ struct TasksView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16).card()
                 }
                 if !done.isEmpty {
-                    DisclosureGroup(isExpanded: $showCompleted) {
-                        VStack(spacing: 8) {
-                            ForEach(done) { task in
-                                TaskRow(t: store.bind(\.tasks, task), showOwner: true)
+                    VStack(spacing: 0) {
+                        Button {
+                            withAnimation(Motion.spring) { showCompleted.toggle() }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Label("Готово · \(done.count)", systemImage: "checkmark.seal")
+                                    .font(.subheadline.weight(.semibold))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 4)
+                                Image(systemName: showCompleted ? "chevron.down" : "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .accessibilityHidden(true)
                             }
+                            .foregroundStyle(.primary)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.top, 8)
-                    } label: {
-                        Label("Готово · \(done.count)", systemImage: "checkmark.seal")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            .frame(minHeight: 44, alignment: .leading)
+                        .buttonStyle(PressStyle())
+                        .accessibilityIdentifier("tasks.completed")
+                        .accessibilityValue(showCompleted ? "Развёрнуто" : "Свёрнуто")
+                        if showCompleted {
+                            VStack(spacing: 8) {
+                                ForEach(done) { task in
+                                    TaskRow(t: store.bind(\.tasks, task), showOwner: true)
+                                }
+                            }
+                            .padding(.vertical, 8)
+                        }
                     }
-                    .accessibilityIdentifier("tasks.completed")
                     .padding(.horizontal, 12).card()
                 }
             }

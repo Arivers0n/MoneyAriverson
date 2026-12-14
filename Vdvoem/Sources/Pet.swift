@@ -38,9 +38,11 @@ extension Store {
 enum PetMood { case happy, hungry, starving }
 
 struct PetView: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @State private var name = ""
     @State private var hearts: [UUID] = []
+    @State private var tiltEgg = false
     @State private var jump = false
 
     private var mood: PetMood {
@@ -64,10 +66,10 @@ struct PetView: View {
     private var egg: some View {
         VStack(spacing: 16) {
             Text("🥚").font(.system(size: 120)).padding(.top, 30)
-                .rotationEffect(.degrees(jump ? 6 : -6))
-                .animation(Motion.spring, value: jump)
-                .onAppear { jump = true }
-                .onTapGesture { jump.toggle() }
+                .rotationEffect(.degrees(motionActive ? (tiltEgg ? 6 : -6) : 0))
+                .animation(motionActive ? Motion.spring : nil, value: tiltEgg)
+                .onAppear { tiltEgg = true }
+                .onTapGesture { if motionActive { tiltEgg.toggle() } }
             Text("Вылупите питомца").font(.title2.weight(.medium))
             Text("Он будет расти от того, что вы делаете вместе: сообщений, сигналов, фото, игр.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -79,7 +81,7 @@ struct PetView: View {
     }
 
     private func alive(_ p: PetState) -> some View {
-        let pal = petPalette[min(p.colorIndex, petPalette.count - 1)]
+        let pal = petPalette[min(max(0, p.colorIndex), petPalette.count - 1)]
         let scale = min(1.25, 0.9 + Double(store.petLevel) * 0.04)
         return VStack(spacing: 16) {
             VStack(spacing: 4) {
@@ -91,13 +93,15 @@ struct PetView: View {
                 Ellipse().fill(.black.opacity(0.12)).frame(width: 150, height: 22).offset(y: 120)
                 PetBody(a: Color(hex: pal.a), b: Color(hex: pal.b), mood: mood)
                     .scaleEffect(scale)
-                    .offset(y: jump ? -26 : 0)
-                    .animation(.interpolatingSpring(stiffness: 170, damping: 9), value: jump)
+                    .offset(y: jump && motionActive ? -20 : 0)
+                    .animation(motionActive ? .interpolatingSpring(stiffness: 180, damping: 14) : nil, value: jump)
                     .onTapGesture { cuddle() }
                 ForEach(hearts, id: \.self) { id in
                     // Положение берётся из id, а не из random(): сердечко не прыгает при каждой перерисовке.
-                    let dx = CGFloat(abs(id.hashValue) % 120) - 60
-                    Text("💗").font(.title).transition(.move(edge: .top).combined(with: .opacity)).offset(x: dx, y: -110)
+                    let dx = CGFloat(id.hashValue.magnitude % 120) - 60
+                    Text("💗").font(.title)
+                        .transition(motionActive ? .move(edge: .top).combined(with: .opacity) : .opacity)
+                        .offset(x: dx, y: -110).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .frame(height: 290)
@@ -149,6 +153,7 @@ struct PetView: View {
     }
 
     private func bounce() {
+        guard motionActive else { return }
         jump = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { jump = false }
     }
@@ -158,9 +163,11 @@ struct PetView: View {
         store.tap()
         bounce()
         let id = UUID()
-        withAnimation(Motion.curve(0.6)) { hearts.append(id) }
+        withAnimation(motionActive ? Motion.curve(0.6) : nil) { hearts.append(id) }
         store.sfx(.heart)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { withAnimation(Motion.curve(0.4)) { hearts.removeAll { $0 == id } } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+            withAnimation(motionActive ? Motion.curve(0.4) : nil) { hearts.removeAll { $0 == id } }
+        }
     }
 }
 
@@ -171,9 +178,10 @@ struct PetBody: View {
 
     var body: some View {
         LiveTimeline(fps: 24) { date in
-            let t = Motion.reduced ? 0 : date.timeIntervalSinceReferenceDate
+            let t = date.timeIntervalSinceReferenceDate
             let breathe = 1 + CGFloat(sin(t * 2)) * 0.025
-            let blink = (Int(t * 10) % 40) == 0
+            // Фаза покоя (t = 0) всегда с открытыми глазами.
+            let blink = (Int(t * 10) % 40) == 39
             ZStack {
                 Capsule().fill(b).frame(width: 34, height: 60).rotationEffect(.degrees(-24)).offset(x: -52, y: -108)
                 Capsule().fill(b).frame(width: 34, height: 60).rotationEffect(.degrees(24)).offset(x: 52, y: -108)

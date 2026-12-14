@@ -48,8 +48,7 @@ struct StatusStoryCard: View {
     @EnvironmentObject var store: Store
     let s: StatusItem
     let until: Date?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var phase
+    @VDMotionActive private var motionActive
     @State private var visible = false
 
     private func symbol(_ symbol: String, lifted: Bool) -> some View {
@@ -78,7 +77,7 @@ struct StatusStoryCard: View {
                 }
             } else {
                 LinearGradient(colors: [c, c.opacity(0.68), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
-                if visible && phase == .active && !reduceMotion {
+                if visible && motionActive {
                     PhaseAnimator([false, true]) { lifted in
                         symbol(k.symbol, lifted: lifted)
                     } animation: { _ in .easeInOut(duration: 2.4) }
