@@ -2,6 +2,7 @@
 """Read-only Vdvoem gate: exact unsigned product; disposable demo-only simulator project."""
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import zipfile
 
 PORTRAIT = "UIInterfaceOrientationPortrait"
 IPAD = {PORTRAIT, PORTRAIT+"UpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}
@@ -555,12 +557,42 @@ def simulator_tests(project,derived,results):
             run("xcrun","simctl","delete",udid)
     require(not failed,"UI checks failed: "+", ".join(failed))
 
+def export_ipa(target, output):
+    """Package the inspected device binary and seal it to the existing owner key."""
+    require(os.environ.get("GITHUB_ACTIONS")=="true", "private export is CI-only")
+    runner=Path(os.environ["RUNNER_TEMP"]).resolve()
+    require(output.resolve()==runner/"vd-ipa.sealed.json" and not output.exists(),
+            "unexpected export destination")
+    package=io.BytesIO()
+    required={"Payload/Vdvoem.app/Info.plist", "Payload/Vdvoem.app/Vdvoem",
+              "Payload/Vdvoem.app/PlugIns/VdvoemWidget.appex/Info.plist",
+              "Payload/Vdvoem.app/PlugIns/VdvoemWidget.appex/VdvoemWidget"}
+    with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+        for path in sorted(target.rglob("*")):
+            require(not path.is_symlink() and (path.is_dir() or path.is_file()),
+                    "unexpected bundle member")
+            relative=path.relative_to(target)
+            require(not any(p in {"embedded.mobileprovision","_CodeSignature"} for p in relative.parts),
+                    "unexpected signing material")
+            if path.is_file():
+                archive.write(path,(Path("Payload/Vdvoem.app")/relative).as_posix())
+    with zipfile.ZipFile(package) as archive:
+        require(required.issubset(archive.namelist()) and archive.testzip() is None,
+                "generated IPA invalid")
+    payload=package.getvalue()
+    run_path=Path(__file__).with_name("seal.cjs")
+    subprocess.run(["node", str(run_path), str(output)], env=ENV, input=payload, check=True, timeout=180)
+    require(output.is_file() and output.stat().st_size>len(payload),"sealed IPA missing")
+    print("IPA_SHA256", hashlib.sha256(payload).hexdigest(), "bytes", len(payload))
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("project",type=Path)
     parser.add_argument("--device-only",action="store_true",help="verify the unsigned native product, then stop")
+    parser.add_argument("--sealed-ipa",type=Path,help="export an owner-encrypted unsigned IPA from the verified build")
     parser.add_argument("--private-results",type=Path,help="new local folder for synthetic xcresult only; prohibited in CI")
     args=parser.parse_args()
+    require(not args.sealed_ipa or args.device_only,"IPA export requires device verification")
     require(sys.platform=="darwin","requires macOS and Xcode; a Linux parse is not a native build")
     for tool in ("xcodegen","xcodebuild","xcrun"):
         require(shutil.which(tool),tool+" missing")
@@ -577,6 +609,8 @@ def main():
             verified=source_copy(source,device)
             build(device,root/"DeviceDD") # mandatory, fail early
             if args.device_only:
+                if args.sealed_ipa:
+                    export_ipa(root/"DeviceDD/Build/Products/Release-iphoneos/Vdvoem.app", args.sealed_ipa)
                 if os.environ.get("GITHUB_ACTIONS")=="true":
                     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as file:
                         print("source="+verified,file=file)
@@ -597,4 +631,3 @@ def main():
 
 if __name__=="__main__":
     main()
-
