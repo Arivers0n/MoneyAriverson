@@ -30,11 +30,19 @@ struct Avatar: View {
 }
 
 private struct VDTodayBackdropKey: EnvironmentKey {
+    static let defaultValue: CGRect? = nil
+}
+
+private struct VDTodayDockFadeKey: EnvironmentKey {
     static let defaultValue = false
 }
 
 extension EnvironmentValues {
-    var vdTodayBackdrop: Bool {
+    var vdTodayDockFade: Bool {
+        get { self[VDTodayDockFadeKey.self] }
+        set { self[VDTodayDockFadeKey.self] = newValue }
+    }
+    var vdTodayBackdrop: CGRect? {
         get { self[VDTodayBackdropKey.self] }
         set { self[VDTodayBackdropKey.self] = newValue }
     }
@@ -46,6 +54,7 @@ private struct VDTodayScrollFade: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var scrolled = false
     var enabled: Bool
+    var dockFade: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
@@ -58,6 +67,13 @@ private struct VDTodayScrollFade: ViewModifier {
                         LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
                             .frame(height: scrolled && enabled && !opaque ? 20 : 0)
                         Rectangle().fill(.black)
+                        LinearGradient(stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black.opacity(0.82), location: 0.30),
+                            .init(color: .black.opacity(0.26), location: 0.75),
+                            .init(color: .clear, location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                        .frame(height: dockFade && !opaque ? 25 : 0)
                     }
                     .animation(reduced ? nil : .easeOut(duration: 0.16), value: scrolled)
                 }
@@ -79,7 +95,8 @@ struct TodayView: View {
     @AppStorage(TodayStyle.key) private var savedStyle = TodayStyle.nearby.rawValue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.screenActive) private var active
-    @Environment(\.vdTodayBackdrop) private var rootDrawsBackdrop
+    @Environment(\.vdTodayBackdrop) private var rootBackdrop
+    @Environment(\.vdTodayDockFade) private var dockFade
 
     /// Вид экрана: выбирается в «Оформлении»; для скриншотов в CI — аргументом `-layout <имя>`.
     private var style: TodayStyle {
@@ -111,13 +128,26 @@ struct TodayView: View {
             VStack(spacing: 0) {
                 if type < .xxLarge { title(style).padding(.bottom, 12) }
                 page(style, width: max(0, proxy.size.width))
-                    .modifier(VDTodayScrollFade(enabled: type < .xxLarge))
             }
         }
         .background {
-            if !rootDrawsBackdrop { TodayStyleBackground(style: style).ignoresSafeArea() }
+            if let rootBackdrop {
+                // UIKit can insert an opaque surface behind a navigation destination.
+                // Repaint the same full-screen canvas in-place, not a second local gradient.
+                GeometryReader { proxy in
+                    let local = proxy.frame(in: .global)
+                    TodayStyleBackground(style: style)
+                        .frame(width: rootBackdrop.width, height: rootBackdrop.height)
+                        .offset(x: rootBackdrop.minX - local.minX, y: rootBackdrop.minY - local.minY)
+                }
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            } else {
+                TodayStyleBackground(style: style).ignoresSafeArea()
+            }
         }
-        .toolbarBackground(rootDrawsBackdrop ? .hidden : .automatic, for: .navigationBar)
+        .toolbar(rootBackdrop != nil ? .hidden : .automatic, for: .navigationBar)
         .environment(\.todayPalette, TodayPalette.make(store, scheme))
         .animation(Motion.curve(0.35), value: store.p.themeID)
     }
@@ -161,6 +191,7 @@ struct TodayView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .dockScroll()
+        .modifier(VDTodayScrollFade(enabled: type < .xxLarge, dockFade: dockFade && type < .xxLarge))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showStatus) { StatusSheet().environmentObject(store) }

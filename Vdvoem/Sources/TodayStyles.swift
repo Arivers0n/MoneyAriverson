@@ -107,9 +107,17 @@ struct TodayStyleBackground: View {
         case .scena:
             // Сцена сверху, ниже — цвет шторки: если шторку потянуть, под ней не будет «дыры».
             GeometryReader { g in
-                VStack(spacing: 0) {
-                    stage(pal).frame(height: g.size.height * 0.72)
+                ZStack(alignment: .top) {
                     pal.card
+                    stage(pal)
+                        .frame(height: g.size.height * 0.76)
+                        .mask {
+                            LinearGradient(stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: 0.72),
+                                .init(color: .clear, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                        }
                 }
             }
         case .journal:

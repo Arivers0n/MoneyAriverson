@@ -106,7 +106,7 @@ struct RootView: View {
     }
 
     // Одна и та же иерархия стеков и при изменении ширины окна: сохраняются ввод и позиция.
-    private var pages: some View {
+    private func pages(backdropFrame: CGRect) -> some View {
         ZStack {
             ForEach(tabs) { t in
                 let on = t.id == current
@@ -115,7 +115,7 @@ struct RootView: View {
                     else if let m = Module(rawValue: t.id) { ModuleView(module: m) }
                 }
                 .environment(\.screenActive, on)
-                .environment(\.vdTodayBackdrop, t.id == Module.today.rawValue)
+                .environment(\.vdTodayBackdrop, t.id == Module.today.rawValue ? backdropFrame : nil)
                 .opacity(on ? 1 : 0)
                 .allowsHitTesting(on)
                 .accessibilityHidden(!on)
@@ -128,6 +128,11 @@ struct RootView: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let frame = proxy.frame(in: .global)
+            let safe = proxy.safeAreaInsets
+            let backdropFrame = CGRect(x: frame.minX - safe.leading, y: frame.minY - safe.top,
+                                       width: frame.width + safe.leading + safe.trailing,
+                                       height: frame.height + safe.top + safe.bottom)
             let rail = proxy.size.width >= 760 && !type.isAccessibilitySize
             let showDock = !rail && !typing && !dock.hidden
             VStack(spacing: 0) {
@@ -135,21 +140,13 @@ struct RootView: View {
                     if rail {
                         VDSidebar(tabs: tabs, selected: selection, expanded: proxy.size.width >= 940)
                     }
-                    pages.modifier(VDNoBottomHaze())
-                        .clipped()
-                        .mask {
-                            VStack(spacing: 0) {
-                                Rectangle().fill(.black)
-                                LinearGradient(colors: [.black, .black.opacity(0.85), .clear],
-                                               startPoint: .top, endPoint: .bottom)
-                                    .frame(height: showDock && !opaque && !type.isAccessibilitySize ? 22 : 0)
-                            }
-                        }
+                    // Fade scroll content, not the NavigationStack host or its background.
+                    pages(backdropFrame: backdropFrame)
+                        .environment(\.vdTodayDockFade, showDock && !opaque && !type.isAccessibilitySize)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if showDock {
-                    // A separate dock row gives scrollable content a hard lower edge.
-                    // A safe-area overlay lets the glass sample text on some iOS 26 screens.
+                    // Reserve real space for the dock without painting a separate footer.
                     GlassDock(tabs: tabs, selected: selection)
                         .frame(maxWidth: 580)
                         .padding(.vertical, 6)
@@ -212,14 +209,6 @@ struct RootView: View {
         } else {
             requested = target
         }
-    }
-}
-
-/// На прокрутке в обычном режиме эффект применялся повторно поверх безопасного отступа.
-private struct VDNoBottomHaze: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: .bottom) }
-        else { content }
     }
 }
 
