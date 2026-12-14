@@ -95,6 +95,7 @@ struct TodayView: View {
     @AppStorage(TodayStyle.key) private var savedStyle = TodayStyle.nearby.rawValue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.screenActive) private var active
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vdTodayBackdrop) private var rootBackdrop
     @Environment(\.vdTodayDockFade) private var dockFade
 
@@ -141,15 +142,16 @@ struct TodayView: View {
                         .offset(x: rootBackdrop.minX - local.minX, y: rootBackdrop.minY - local.minY)
                 }
                 .clipped()
+                .ignoresSafeArea(.container)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             } else {
                 TodayStyleBackground(style: style).ignoresSafeArea()
             }
         }
-        .toolbar(rootBackdrop != nil ? .hidden : .automatic, for: .navigationBar)
+        .toolbarBackground(rootBackdrop != nil ? .hidden : .automatic, for: .navigationBar)
         .environment(\.todayPalette, TodayPalette.make(store, scheme))
-        .animation(Motion.curve(0.35), value: store.p.themeID)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.p.themeID)
     }
 
     private func title(_ st: TodayStyle) -> some View {
