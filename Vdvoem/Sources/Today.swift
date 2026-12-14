@@ -53,6 +53,7 @@ private struct VDTodayScrollFade: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var scrolled = false
+    @State private var scrolling = false
     var enabled: Bool
     var dockFade: Bool
 
@@ -62,10 +63,15 @@ private struct VDTodayScrollFade: ViewModifier {
                 .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 6 }) { _, next in
                     scrolled = next
                 }
+                .onScrollPhaseChange { _, phase in
+                    scrolling = phase.isScrolling
+                }
                 .mask {
+                    // Do not dim resting text, or paint a separate backdrop behind the dock.
+                    let fading = scrolling && !opaque && !reduced
                     VStack(spacing: 0) {
                         LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                            .frame(height: scrolled && enabled && !opaque ? 20 : 0)
+                            .frame(height: fading && scrolled && enabled ? 20 : 0)
                         Rectangle().fill(.black)
                         LinearGradient(stops: [
                             .init(color: .black, location: 0),
@@ -73,9 +79,10 @@ private struct VDTodayScrollFade: ViewModifier {
                             .init(color: .black.opacity(0.26), location: 0.75),
                             .init(color: .clear, location: 1)
                         ], startPoint: .top, endPoint: .bottom)
-                        .frame(height: dockFade && !opaque ? 25 : 0)
+                        .frame(height: fading && dockFade ? 18 : 0)
                     }
                     .animation(reduced ? nil : .easeOut(duration: 0.16), value: scrolled)
+                    .animation(reduced ? nil : .easeOut(duration: 0.16), value: scrolling)
                 }
         } else {
             content.clipped()
@@ -128,7 +135,7 @@ struct TodayView: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 if type < .xxLarge { title(style).padding(.bottom, 12) }
-                page(style, width: max(0, proxy.size.width))
+                page(style, width: max(0, proxy.size.width), height: max(0, proxy.size.height))
             }
         }
         .background {
@@ -149,6 +156,9 @@ struct TodayView: View {
                 TodayStyleBackground(style: style).ignoresSafeArea()
             }
         }
+        // The Nearby tab has its own heading. Do not reserve an empty bar above
+        // it, but keep the system Back/Close buttons on pushed and linked screens.
+        .toolbar(rootBackdrop != nil && style == .nearby ? .hidden : .automatic, for: .navigationBar)
         .toolbarBackground(rootBackdrop != nil ? .hidden : .automatic, for: .navigationBar)
         .environment(\.todayPalette, TodayPalette.make(store, scheme))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.p.themeID)
@@ -161,12 +171,12 @@ struct TodayView: View {
             .frame(maxWidth: .infinity)
     }
 
-    private func page(_ st: TodayStyle, width: CGFloat) -> some View {
+    private func page(_ st: TodayStyle, width: CGFloat, height: CGFloat) -> some View {
         ScrollView {
             if type >= .xxLarge { title(st).padding(.bottom, 12) }
             Group {
                 switch st {
-                case .nearby: TodayNearby(showStatus: $showStatus, width: min(width, 1160))
+                case .nearby: TodayNearby(showStatus: $showStatus, width: min(width, 1160), height: height)
                 case .pismo: TodayPismo(showStatus: $showStatus)
                 case .dvoe: TodayDvoe(showStatus: $showStatus)
                 case .scena: TodayScena(showStatus: $showStatus)

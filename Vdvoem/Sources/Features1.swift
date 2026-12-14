@@ -5,6 +5,21 @@ import UniformTypeIdentifiers
 
 // MARK: - Чат
 
+/// При открытии чата видна последняя реплика. При смене кегля не уводим
+/// читаемую строку за верхнюю кромку; во время набора учитываем клавиатуру.
+private struct ChatHistoryAnchor: ViewModifier {
+    let composing: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(composing ? .bottom : .top, for: .sizeChanges)
+        } else {
+            content.defaultScrollAnchor(.bottom)
+        }
+    }
+}
+
 struct ChatView: View {
     @EnvironmentObject var store: Store
     @State private var text = ""
@@ -16,6 +31,7 @@ struct ChatView: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var visible = false
+    @FocusState private var composing: Bool
 
     private func bubbleRadius() -> CGFloat {
         switch store.p.bubbleStyle {
@@ -47,13 +63,14 @@ struct ChatView: View {
                 guard let id, active, visible else { return }
                 withAnimation(reduced ? nil : Motion.enter) { proxy.scrollTo(id, anchor: .bottom) }
             }
-            .defaultScrollAnchor(.bottom)
+            .modifier(ChatHistoryAnchor(composing: composing))
             .scrollIndicators(.hidden)
             .modifier(SoftTopEdge())
         }
         .floatingFooter { composer.frame(maxWidth: 820).frame(maxWidth: .infinity) }
         .background { WallpaperView(id: store.p.wallpaper).ignoresSafeArea() }
         .hidesDock()
+        .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .onAppear { visible = true }
         .onDisappear { visible = false; voice.suspend() }
@@ -75,11 +92,14 @@ struct ChatView: View {
         return VStack(spacing: 4) {
             if prev.map({ !Calendar.current.isDate($0.date, inSameDayAs: m.date) }) ?? true {
                 Text(m.date, format: .dateTime.day().month(.wide).year())
-                    .font(.caption.weight(.medium)).foregroundStyle(Pal.ink2)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .multilineTextAlignment(.center).lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Pal.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(.vertical, 8)
+                    .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
+                    .padding(.vertical, 6)
+                    .accessibilityAddTraits(.isHeader)
             }
             HStack(spacing: 0) {
                 if m.from == .me { Spacer(minLength: inset) }
@@ -88,12 +108,12 @@ struct ChatView: View {
                     else { textBubble(m) }
                     if showTime {
                         Text(m.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.footnote.weight(.semibold)).monospacedDigit()
+                            .font(.subheadline.weight(.medium)).monospacedDigit()
                             .foregroundStyle(Color.primary)
-                            .fixedSize()
+                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Pal.card, in: Capsule())
-                            .padding(.bottom, 4)
+                            .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
+                            .padding(.bottom, 2)
                     }
                 }
                 if m.from == .partner { Spacer(minLength: inset) }
@@ -191,6 +211,7 @@ struct ChatView: View {
             TextField("Сообщение", text: $text,
                       prompt: Text(size >= .xLarge ? "Текст" : "Сообщение").foregroundColor(Pal.ink2),
                       axis: .vertical)
+                .focused($composing)
                 .foregroundStyle(Pal.ink)
                 .accessibilityLabel("Сообщение")
                 .lineLimit(1...(size.isAccessibilitySize ? 2 : 4))

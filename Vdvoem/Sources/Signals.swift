@@ -207,38 +207,12 @@ struct SignalOverlay: View {
     @State private var rise = false
 
     var body: some View {
+        // Keep listening while idle, but do not expose an empty full-screen
+        // gesture target until a signal actually arrives.
         ZStack {
-            if let s = current {
-                let k = signalKind(s.kind)
-                Color.black.opacity(0.35).ignoresSafeArea().transition(.opacity)
-                ForEach(0..<(reduced ? 0 : 14), id: \.self) { i in
-                    Text(k.emoji).font(.system(size: CGFloat(24 + (i * 7) % 30)))
-                        .offset(x: CGFloat((i * 53) % 260) - 130, y: rise ? -420 - CGFloat((i * 31) % 160) : 360)
-                        .opacity(rise ? 0 : 1)
-                        .animation(Motion.curve(2.4).delay(Double(i) * 0.07), value: rise)
-                        .accessibilityHidden(true)
-                }
-                VStack(spacing: 12) {
-                    if !type.isAccessibilitySize {
-                        Text(k.emoji).font(.system(size: 68)).accessibilityHidden(true)
-                    }
-                    Text(k.title).font(.title2.bold())
-                    Text("от \(store.name(s.who))").font(.subheadline).lineLimit(3)
-                    Button("Закрыть") { dismiss() }.frame(minHeight: 44)
-                }
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Pal.ink)
-                .padding(22)
-                .frame(maxWidth: 360)
-                .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(30), style: .continuous))
-                .padding(16)
-                .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(.isModal)
-                .transition(reduced ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
-            }
+            if let s = current { incoming(s) }
         }
         .allowsHitTesting(current != nil)
-        .onTapGesture { dismiss() }
         .onChange(of: store.data.signals) { _, list in
             guard store.active.contains(.signal),
                   let s = list.filter({ $0.who == .partner }).max(by: { $0.date < $1.date }),
@@ -251,6 +225,40 @@ struct SignalOverlay: View {
             guard !voiceOver, !type.isAccessibilitySize else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { if current?.id == s.id { dismiss() } }
         }
+    }
+
+    private func incoming(_ signal: SignalItem) -> some View {
+        let k = signalKind(signal.kind)
+        return ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea().transition(.opacity)
+            ForEach(0..<(reduced ? 0 : 14), id: \.self) { i in
+                Text(k.emoji).font(.system(size: CGFloat(24 + (i * 7) % 30)))
+                    .offset(x: CGFloat((i * 53) % 260) - 130, y: rise ? -420 - CGFloat((i * 31) % 160) : 360)
+                    .opacity(rise ? 0 : 1)
+                    .animation(Motion.curve(2.4).delay(Double(i) * 0.07), value: rise)
+                    .accessibilityHidden(true)
+            }
+            VStack(spacing: 12) {
+                if !type.isAccessibilitySize {
+                    Text(k.emoji).font(.system(size: 68)).accessibilityHidden(true)
+                }
+                Text(k.title).font(.title2.bold())
+                Text("от \(store.name(signal.who))").font(.subheadline).lineLimit(3)
+                Button("Закрыть") { dismiss() }.frame(minHeight: 44)
+            }
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Pal.ink)
+            .padding(22)
+            .frame(maxWidth: 360)
+            .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(30), style: .continuous))
+            .padding(16)
+            .transition(reduced ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
+        }
+        .onTapGesture { dismiss() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Входящий сигнал")
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { dismiss() }
     }
 
     private func dismiss() { withAnimation(Motion.curve(0.25)) { current = nil } }

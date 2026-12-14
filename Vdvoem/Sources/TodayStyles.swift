@@ -532,7 +532,7 @@ struct MeetingSheet: View {
 // MARK: - Плитки выбора в «Оформлении»
 
 struct TodayStylePicker: View {
-    @ScaledMetric(relativeTo: .caption) private var captionWidth: CGFloat = 94
+    @ScaledMetric(relativeTo: .subheadline) private var captionWidth: CGFloat = 112
     @EnvironmentObject var store: Store
     @Binding var selection: String
 
@@ -543,55 +543,78 @@ struct TodayStylePicker: View {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(TodayStyle.allCases) { s in tile(s).id(s.rawValue) }
                     }
+                    .scrollTargetLayout()
                     .padding(.vertical, 4)
                 }
-                .scrollIndicators(.hidden)
-                .onAppear { proxy.scrollTo(selection, anchor: .center) }
+                .scrollTargetBehavior(.viewAligned)
+                .onAppear { proxy.scrollTo(selection, anchor: .leading) }
             }
             Text((TodayStyle(rawValue: selection) ?? .nearby).about)
-                .font(.caption).foregroundStyle(Pal.ink2)
+                .font(.subheadline).foregroundStyle(Pal.ink)
+                .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
                 .animation(Motion.curve(0.2), value: selection)
         }
     }
 
+    // Целое число карточек на ширину карусели, в том числе в узком окне iPad.
+    // Высота подписей остаётся свободной при любом размере шрифта.
+    nonisolated static func itemWidth(available: CGFloat, preferred: CGFloat) -> CGFloat {
+        let minimum = max(112, preferred)
+        guard available.isFinite, available > 0 else { return minimum }
+        let count = max(1, ((available + 12) / (minimum + 12)).rounded(.down))
+        return max(0, (available + 12) / count - 12)
+    }
+
     private func tile(_ s: TodayStyle) -> some View {
         let on = selection == s.rawValue
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.r(15), style: .continuous)
+        let minimum = captionWidth
         return Button {
             guard !on else { return }
             withAnimation(Motion.spring) { selection = s.rawValue }
             store.tap()
             store.sfx(.pop)
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 TodayStyleThumb(style: s)
                     .frame(width: 76, height: 104)
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(on ? Pal.meText : Pal.ink.opacity(0.12), lineWidth: on ? 2.5 : 1))
+                    .overlay(shape.strokeBorder(on ? Pal.ink : Pal.ink2, lineWidth: on ? 2 : 1))
                     .overlay(alignment: .topTrailing) {
                         if on {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 17, weight: .semibold))
-                                .symbolRenderingMode(.palette).foregroundStyle(Pal.card, Pal.meText)
-                                .padding(5)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Pal.card)
+                                .frame(width: 22, height: 22)
+                                .background(Pal.ink, in: Circle())
+                                .offset(x: 4, y: -4)
                         }
                     }
                     .accessibilityHidden(true)
                 Text(s.title)
-                    .font(.caption.weight(on ? .semibold : .regular))
-                    .foregroundStyle(Pal.ink)
+                    .font(.subheadline.weight(on ? .bold : .medium))
+                    .foregroundStyle(Color.primary)
                     .lineLimit(nil)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
                     .padding(.vertical, 3)
+                    .frame(maxWidth: .infinity)
             }
-            .frame(width: max(94, min(200, captionWidth)))
-            .contentShape(Rectangle())
+            .padding(.vertical, 10)
+            .containerRelativeFrame(.horizontal) { width, _ in
+                Self.itemWidth(available: width, preferred: minimum)
+            }
+            .background(Pal.field, in: shape)
+            .overlay(shape.strokeBorder(on ? Pal.ink : Pal.ink.opacity(0.18), lineWidth: on ? 2 : 0.75)
+                .allowsHitTesting(false))
+            .contentShape(shape)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(s.title)
+        .accessibilityHint(s.about)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -689,7 +712,12 @@ struct TodayStyleThumb: View {
             }
         case .journal:
             VStack(alignment: .leading, spacing: 4) {
-                Text("ВДВОЁМ").font(.custom("Georgia-Bold", size: 13)).foregroundStyle(p.ink).lineLimit(1).minimumScaleFactor(0.5)
+                // Условный газетный заголовок, как и остальные строки миниатюры.
+                // Настоящее название «Журнал» растёт с системным шрифтом под ней.
+                HStack(spacing: 3) {
+                    Rectangle().fill(p.ink).frame(width: 31, height: 9)
+                    Rectangle().fill(p.ink).frame(width: 23, height: 9)
+                }
                 Rectangle().fill(p.ink).frame(height: 1)
                 bar(p.partnerText, 48, 6); bar(p.partnerText, 36, 6)
                 bar(p.muted.opacity(0.6), 46).padding(.top, 2)

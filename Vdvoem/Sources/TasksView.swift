@@ -43,21 +43,22 @@ struct TasksView: View {
                             withAnimation(Motion.spring) { showCompleted.toggle() }
                         } label: {
                             HStack(spacing: 10) {
-                                Label("Готово · \(done.count)", systemImage: "checkmark.seal")
-                                    .font(.body.weight(.semibold))
+                                Text("Готово · \(done.count)")
+                                    .font(.headline)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 4)
                                 Image(systemName: showCompleted ? "chevron.down" : "chevron.right")
-                                    .font(.caption.weight(.semibold))
+                                    .font(.body.weight(.semibold))
                                     .accessibilityHidden(true)
                             }
-                            .symbolRenderingMode(.monochrome)
-                            .foregroundStyle(Color.primary)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 48)
+                            .foregroundStyle(Pal.ink)
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 4)
+                            .frame(minHeight: 50)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(PressStyle())
+                        .accessibilityLabel("Готово · \(done.count)")
                         .accessibilityIdentifier("tasks.completed")
                         .accessibilityValue(showCompleted ? "Развёрнуто" : "Свёрнуто")
                         if showCompleted {
@@ -69,7 +70,9 @@ struct TasksView: View {
                             .padding(.vertical, 8)
                         }
                     }
-                    .padding(.horizontal, 12).card()
+                    .padding(.horizontal, 12)
+                    .card()
+                    .background(Pal.card, in: RoundedRectangle(cornerRadius: store.radius, style: .continuous))
                 }
             }
         }
@@ -83,7 +86,22 @@ struct TasksView: View {
     @ViewBuilder
     private func group(_ title: String, _ items: [TaskItem], _ who: Who?) -> some View {
         if !items.isEmpty {
-            SectionTitle("\(title) · \(items.count)", color: store.color(who))
+            HStack(spacing: 8) {
+                Circle().fill(store.color(who)).frame(width: 9, height: 9)
+                    .accessibilityHidden(true)
+                Text(title).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(String(items.count))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Pal.field, in: Capsule())
+            }
+            .foregroundStyle(Pal.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6).padding(.horizontal, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(title) · \(items.count)")
+            .accessibilityAddTraits(.isHeader)
             ForEach(items) { t in
                 TaskRow(t: store.bind(\.tasks, t), showOwner: false)
             }

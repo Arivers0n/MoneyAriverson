@@ -83,8 +83,11 @@ struct WishRow: View {
             }
             if w.reserved && w.owner == .partner {
                 Label("Вы забронировали этот подарок", systemImage: "lock.fill")
-                    .font(.caption.weight(.medium)).foregroundStyle(Pal.positive)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
             }
         }
         .padding(type.isAccessibilitySize ? 10 : 14).card()
@@ -104,14 +107,14 @@ struct WishRow: View {
         .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
         if !w.price.isEmpty { Chip(text: w.price + " ₽") }
         let stars = min(max(w.priority, 0), 2) + 1
-        HStack(spacing: 3) {
-            ForEach(0..<stars, id: \.self) { _ in Image(systemName: "star.fill") }
-        }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(Pal.warning)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Приоритет: \(stars) из 3")
+        // Приоритет — одно текстовое значение, а не ряд маленьких кнопок.
+        Text(String(repeating: "★", count: stars))
+            .font(.subheadline.weight(.semibold))
+            .tracking(1)
+            .foregroundStyle(Pal.warning)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .accessibilityLabel("Приоритет: \(stars) из 3")
     }
 }
 
@@ -325,6 +328,71 @@ struct ListDetail: View {
 
 // MARK: - Ещё
 
+// Здесь всегда не более 24 модулей. Измеряем все подписи при смене ширины
+// и размера текста, чтобы вёрстка учитывала и ещё не видимые строки.
+private struct MoreTileGrid: Layout {
+    let minimum: CGFloat
+    let singleColumn: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        plan(proposal.width, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = plan(bounds.width, subviews)
+        for (index, rect) in layout.frames.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                                  anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: rect.width, height: rect.height))
+        }
+    }
+
+    private func plan(_ proposed: CGFloat?, _ subviews: Subviews) -> MoreTilePlan {
+        MoreTilePlan(proposed: proposed, minimum: minimum, singleColumn: singleColumn,
+                     count: subviews.count) { i, width in
+            subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+    }
+}
+
+private struct MoreTilePlan {
+    let size: CGSize
+    let frames: [CGRect]
+
+    init(proposed: CGFloat?, minimum: CGFloat, singleColumn: Bool,
+         count: Int, measure: (Int, CGFloat) -> CGFloat) {
+        let gap: CGFloat = 12
+        let ideal = max(156, minimum)
+        let width = proposed.flatMap { $0.isFinite ? max(0, $0) : nil } ?? ideal
+        guard count > 0, width > 0 else {
+            size = CGSize(width: width, height: 0)
+            frames = []
+            return
+        }
+        let limit = singleColumn ? 1 : min(4, count)
+        var columns = limit
+        while columns > 1, (width + gap) / CGFloat(columns) - gap < ideal { columns -= 1 }
+        let cell = (width + gap) / CGFloat(columns) - gap
+        var rects = [CGRect]()
+        rects.reserveCapacity(count)
+        var y: CGFloat = 0
+        for start in stride(from: 0, to: count, by: columns) {
+            let end = min(start + columns, count)
+            var height: CGFloat = 0
+            for i in start..<end {
+                height = max(height, measure(i, cell).rounded(.up))
+            }
+            for i in start..<end {
+                rects.append(CGRect(x: CGFloat(i - start) * (cell + gap), y: y,
+                                    width: cell, height: height))
+            }
+            y += height + (end == count ? 0 : gap)
+        }
+        size = CGSize(width: width, height: y)
+        frames = rects
+    }
+}
+
 struct MoreView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dynamicTypeSize) private var type
@@ -345,18 +413,15 @@ struct MoreView: View {
         }
     }
 
-    private var columns: [GridItem] {
-        if type.isAccessibilitySize { return [GridItem(.flexible())] }
-        return [GridItem(.adaptive(minimum: max(156, minimumTileWidth)), spacing: 12, alignment: .top)]
-    }
-
     var body: some View {
+        let entries = sections
+        let pins = Set(store.bar)
         Screen {
             searchField
             if query.isEmpty {
                 tools
             }
-            if sections.isEmpty {
+            if entries.isEmpty {
                 if query.isEmpty {
                     ContentUnavailableView("Здесь пока нет разделов", systemImage: "square.grid.2x2",
                                            description: Text("Откройте настройки, чтобы выбрать функции для двоих."))
@@ -365,13 +430,16 @@ struct MoreView: View {
                     Button("Очистить поиск") { search = "" }.frame(minHeight: 44)
                 }
             } else {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                    ForEach(sections) { module in
-                        NavigationLink { ModuleView(module: module) } label: { tile(module) }
-                            .buttonStyle(PressStyle())
-                            .accessibilityLabel(module.title)
-                            .accessibilityValue(accessibilityInfo(module))
-                            .accessibilityIdentifier("more." + module.rawValue)
+                MoreTileGrid(minimum: minimumTileWidth, singleColumn: type.isAccessibilitySize) {
+                    ForEach(entries) { module in
+                        let pinned = pins.contains(module)
+                        NavigationLink { ModuleView(module: module) } label: {
+                            tile(module, pinned: pinned)
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel(module.title)
+                        .accessibilityValue(accessibilityInfo(module, pinned: pinned))
+                        .accessibilityIdentifier("more." + module.rawValue)
                     }
                 }
             }
@@ -457,16 +525,16 @@ struct MoreView: View {
         .contentShape(Rectangle())
     }
 
-    private func accessibilityInfo(_ module: Module) -> String {
+    private func accessibilityInfo(_ module: Module, pinned: Bool) -> String {
         var parts = [module.subtitle]
         if module.locked { parts.append("Защищено") }
         if module == .question && !answeredToday { parts.append("Вы ещё не ответили") }
-        if store.bar.contains(module) { parts.append("В нижней панели") }
+        if pinned { parts.append("В нижней панели") }
         return parts.joined(separator: ". ")
     }
 
-    private func tile(_ module: Module) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    private func tile(_ module: Module, pinned: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 ArtIcon(symbol: module.icon, color: Color(hex: module.hex), size: 19)
                     .accessibilityHidden(true)
@@ -475,27 +543,30 @@ struct MoreView: View {
                     Circle().fill(Pal.partnerText).frame(width: 9, height: 9)
                 }
                 if module.locked { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(Pal.ink2) }
-                if store.bar.contains(module) {
+                if pinned {
                     Image(systemName: "pin.fill").font(.footnote).foregroundStyle(Pal.ink2)
                 }
             }
-            Text(module.title).font(.subheadline.weight(.semibold))
+            .padding(.bottom, 4)
+            Text(module.title)
+                .font(.headline)
+                .foregroundStyle(Color.primary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(module.subtitle)
+                .font(.subheadline)
                 .foregroundStyle(Pal.ink)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(module.subtitle).font(.footnote).foregroundStyle(Pal.ink2)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .multilineTextAlignment(.leading)
-        .lineSpacing(2)
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: 112, maxHeight: .infinity, alignment: .topLeading)
         .card()
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }

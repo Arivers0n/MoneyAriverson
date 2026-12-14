@@ -3,15 +3,17 @@ import SwiftUI
 struct CalendarView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dynamicTypeSize) private var type
-    @ScaledMetric(relativeTo: .body) private var numberWidth: CGFloat = 28
-    @ScaledMetric(relativeTo: .caption) private var weekdayWidth: CGFloat = 25
+    @ScaledMetric(relativeTo: .body) private var columnWidth: CGFloat = 34
     @State private var month = Date()
     @State private var selected = Date()
     @State private var adding = false
 
     private var cal: Calendar { Calendar.ru }
-    private let weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
-    private var dayWidth: CGFloat { max(44, max(numberWidth, weekdayWidth).rounded(.up)) }
+    private let weekdays = [
+        ("Пн", "Понедельник"), ("Вт", "Вторник"), ("Ср", "Среда"),
+        ("Чт", "Четверг"), ("Пт", "Пятница"), ("Сб", "Суббота"), ("Вс", "Воскресенье")
+    ]
+    private var dayWidth: CGFloat { max(44, columnWidth.rounded(.up)) }
 
     private func sentenceCase(_ value: String) -> String {
         value.prefix(1).uppercased() + String(value.dropFirst())
@@ -42,8 +44,8 @@ struct CalendarView: View {
 
     private var monthTitle: some View {
         Text(sentenceCase(month.formatted(Date.FormatStyle().locale(ruLocale).month(.wide).year())))
-            .font(.headline.weight(.bold)).multilineTextAlignment(.center)
-            .foregroundStyle(Color.primary)
+            .font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+            .foregroundStyle(Pal.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
@@ -82,6 +84,8 @@ struct CalendarView: View {
                     .foregroundStyle(.primary).accessibilityLabel("Следующий месяц")
                     .accessibilityIdentifier("calendar.next")
                 }
+                .foregroundStyle(Pal.ink)
+                .background(Pal.field, in: RoundedRectangle(cornerRadius: min(16, store.radius), style: .continuous))
                 // Keep all seven columns aligned; a large font scrolls instead of shrinking.
                 let gridWidth = dayWidth * 7 + 6
                 ViewThatFits(in: .horizontal) {
@@ -119,14 +123,15 @@ struct CalendarView: View {
             ForEach(evs) { e in
                 entryLayout {
                     CalendarEventBadge(emoji: e.emoji)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(e.title).font(.body.weight(.medium)).foregroundStyle(Pal.ink)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(e.title).font(.headline).foregroundStyle(Pal.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(e.yearly ? "каждый год" : e.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.footnote.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(Color.primary)
+                            .font(.subheadline.weight(.medium)).monospacedDigit()
+                            .foregroundStyle(Pal.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .accessibilityElement(children: .combine)
                     if !type.isAccessibilitySize { Spacer() }
                     if store.data.events.contains(where: { $0.id == e.id }) {
                         Button(role: .destructive) {
@@ -142,7 +147,9 @@ struct CalendarView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14).card()
+                .padding(14)
+                .card()
+                .background(Pal.card, in: RoundedRectangle(cornerRadius: store.radius, style: .continuous))
             }
             ForEach(dueTasks) { t in
                 entryLayout {
@@ -164,14 +171,15 @@ struct CalendarView: View {
     private func monthGrid(_ cells: [Date?], markers: VDCalendarMarkers) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 1) {
-                ForEach(weekdays, id: \.self) {
-                    Text($0).font(.caption.weight(.semibold)).foregroundStyle(Pal.ink2)
-                        .fixedSize().frame(maxWidth: .infinity)
+                ForEach(weekdays.indices, id: \.self) { i in
+                    Text(weekdays[i].0).font(.body.weight(.medium))
+                        .foregroundStyle(Pal.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: dayWidth, maxWidth: .infinity)
+                        .accessibilityLabel(weekdays[i].1)
+                        .accessibilityAddTraits(.isHeader)
                 }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Понедельник, вторник, среда, четверг, пятница, суббота, воскресенье")
-            .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: dayWidth), spacing: 1), count: 7), spacing: 6) {
                 ForEach(cells.indices, id: \.self) { i in
                     if let day = cells[i] {
@@ -200,6 +208,7 @@ struct CalendarView: View {
                     if hasTask { Capsule().fill(isSel ? Pal.card : Pal.meText).frame(width: 10, height: 5) }
                     if !has && !hasTask { Color.clear.frame(width: 5, height: 5) }
                 }
+                .accessibilityHidden(true) // The day button announces both markers in its value.
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(isSel ? Pal.ink : Color.clear, in: RoundedRectangle(cornerRadius: min(store.radius, 16), style: .continuous))

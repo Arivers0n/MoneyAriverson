@@ -11,11 +11,18 @@ struct TodayNearby: View {
     @ScaledMetric(relativeTo: .body) private var avatarSide: CGFloat = 40
     @Binding var showStatus: Bool
     let width: CGFloat
+    let height: CGFloat
     @State private var meeting = false
     @State private var hugged = false
 
     private var wide: Bool { width >= 640 && type < .xxLarge }
-    private var panelWidth: CGFloat { wide ? (width - 56) / 2 : width - 32 }
+    private var panelWidth: CGFloat { wide ? (width - 56) / 2 : max(0, width - 32) }
+    // On a short display trim the water at the foot of the illustration, not
+    // the sun, the heart, a line of text, or the user's chosen font size.
+    private var landscapeHeight: CGFloat {
+        let full = panelWidth * 136 / 360
+        return wide ? full : min(full, max(panelWidth * 100 / 360, height * 0.16))
+    }
     private var active: [Module] { store.active }
     private var showConnect: Bool {
         Demo.screen == nil && (!sync.isPaired || sync.status == .waitingPartner)
@@ -59,8 +66,11 @@ struct TodayNearby: View {
             NavigationLink { StatusFeedView() } label: {
                 VStack(spacing: 0) {
                     statusBlock(store.statusNow(.partner))
-                    Image("NearbyHills").resizable()
-                        .aspectRatio(360.0 / 136.0, contentMode: .fit)
+                    Image(decorative: "NearbyHills").resizable()
+                        .aspectRatio(360.0 / 136.0, contentMode: .fill)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: landscapeHeight, alignment: .top)
+                        .clipped()
                         .accessibilityHidden(true)
                 }
                 .background(LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom))
@@ -226,13 +236,13 @@ struct TodayNearby: View {
     @ViewBuilder private var syncNote: some View {
         if Demo.screen != nil {
             Label("Демо · без отправки", systemImage: "eye")
-                .font(.footnote.weight(.medium)).foregroundStyle(pal.ink2)
+                .font(.subheadline.weight(.medium)).foregroundStyle(pal.ink)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             NavigationLink { pairDetails } label: {
                 Label(connectionLabel,
                       systemImage: sync.status == .offline ? "icloud.slash" : "arrow.triangle.2.circlepath")
-                    .font(.footnote).foregroundStyle(pal.muted)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(pal.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .padding(.horizontal, 12)
@@ -245,7 +255,9 @@ struct TodayNearby: View {
 
     private var upNext: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Впереди").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text("Впереди").font(.title2.bold()).foregroundStyle(pal.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             if active.contains(.calendar) {
                 Button { meeting = true } label: {
                     row("calendar", "Встреча", meetingLine, color: pal.partnerText)

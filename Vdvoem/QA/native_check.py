@@ -9,6 +9,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -390,6 +391,12 @@ AX_MARKER = re.compile(
     r"(?:na|-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}))\]")
 PLAY_MARKER = re.compile(
     rb"\[VDPLAY:(catalog:(?:launch|tile-[0-9])|round:(?:launch|start|move-[0-4]|winner|rematch|restart))\]")
+# Only recognized XCTest method names may survive a module console trace.
+# These messages indicate progress, never a pass or a replacement for xcresult.
+MODULE_MARKER = re.compile(
+    rb"(?i:\btest case) '(?:-\[[a-zA-Z0-9_.]+ |[a-zA-Z0-9_.]+\.)("
+    + b"|".join(t.encode("ascii") for t in MODULE_TESTS)
+    + rb")(?:\]|\(\))' (started|passed|failed|skipped)\b")
 
 def collect_ax(markers,text,expected):
     for screen,kind,detail in AX_MARKER.findall(text):
@@ -402,12 +409,19 @@ def trace_console(log,suffix,expected):
     log.seek(0)
     ax=set()
     play={}
+    modules={}
     for line in iter(lambda:log.readline(65536),b""):
         if b"[VDAX:" in line: collect_ax(ax,line.decode("utf-8","replace"),expected)
+        if b"testModule" in line:
+            for token,event in MODULE_MARKER.findall(line):
+                name=token.decode("ascii")
+                if name in expected:
+                    modules[name]="observed-start" if event==b"started" else "observed-end"
         for token in PLAY_MARKER.findall(line):
             name="testGameCatalog" if token.startswith(b"catalog:") else "testGameRoundAndRematch"
             if name in expected: play[name]=token.decode("ascii")
     for name in sorted(play): print("XCSTAGE",suffix,name,play[name])
+    for name in modules: print("XCSTAGE",suffix,name,modules[name])
     return ax
 
 def report_result(path,suffix,expected,markers=None):
@@ -491,12 +505,27 @@ def test_shards(size,family="phone"):
                     ("play-4",("testGameRoundAndRematch",),300)]
     groups.extend([("flows",flows,300),smoke])
     module_ranges=((0,8,180),(8,12,190),(12,16,190),(16,24,180))
-    groups.extend(("modules-"+str(i),MODULE_TESTS[a:b],limit)
+    # R10: the four phone invocations hit their 180/190 s wall-clock caps,
+    # losing all 24 reports. Include launch and result finalization as for flows.
+    groups.extend(("modules-"+str(i),MODULE_TESTS[a:b],300 if family=="phone" else limit)
                   for i,(a,b,limit) in enumerate(module_ranges,1))
     groups.extend(("audit-"+str(i//4+1),audits[i:i+4],300) for i in range(0,len(audits),4))
     require(flows and audits and len(TEST_IDS)==len(set(TEST_IDS))
             and sorted(t for _,cases,_ in groups for t in cases)==sorted(TEST_IDS),"incomplete UI test plan")
     return groups
+
+def run_modules(command,project,log,limit):
+    # subprocess.run(timeout=...) kills xcodebuild immediately. Give this
+    # invocation (never the simulator or a process group) a bounded chance to
+    # finish writing diagnostics. A timeout is a failure even after a clean exit.
+    with subprocess.Popen(command,cwd=project,env=ENV,stdout=log,stderr=subprocess.DEVNULL) as proc:
+        try:
+            return proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            proc.send_signal(signal.SIGINT)
+            try: proc.wait(timeout=10)
+            except subprocess.TimeoutExpired: proc.kill()
+            raise
 
 def run_shard(project,common,results,suffix,expected,limit):
     bundle=results/(suffix+".xcresult")
@@ -504,16 +533,20 @@ def run_shard(project,common,results,suffix,expected,limit):
     action.extend("-only-testing:VdvoemAuditUITests/VdvoemAuditUITests/"+name for name in expected)
     print("XCSHARD",suffix,"expected",len(expected),"limit",limit)
     ok=False
-    trace=any(name in AX_TESTS.values() or name in PLAY_TESTS[:2] for name in expected)
+    modules=any(name in MODULE_TESTS for name in expected)
+    trace=modules or any(name in AX_TESTS.values() or name in PLAY_TESTS[:2] for name in expected)
     command=[str(x) for x in (*common,*action,"test-without-building") if not (trace and x=="-quiet")]
     # Never publish console dumps or write them into the artifact directory.
     # An unlinked temporary file also retains progress on TimeoutExpired.
     with tempfile.TemporaryFile() as log:
         try:
-            proc=subprocess.run(command,cwd=project,env=ENV,stdout=log if trace else subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,timeout=limit,check=False)
-            ok=proc.returncode==0
-            if not ok: print("XCFAIL",suffix,"runner","test-exit",int(proc.returncode))
+            if modules:
+                code=run_modules(command,project,log,limit)
+            else:
+                code=subprocess.run(command,cwd=project,env=ENV,stdout=log if trace else subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL,timeout=limit,check=False).returncode
+            ok=code==0
+            if not ok: print("XCFAIL",suffix,"runner","test-exit",int(code))
         except subprocess.TimeoutExpired:
             print("XCFAIL",suffix,"runner","execution-timeout")
         except OSError:

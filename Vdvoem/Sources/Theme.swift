@@ -613,6 +613,18 @@ struct AppearanceView: View {
             .overlay(Circle().strokeBorder(Pal.ink2, lineWidth: 1))
     }
 
+    private func scopeNote(_ text: String) -> some View {
+        Text(text)
+            .font(.body)
+            .foregroundStyle(Color.primary)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
+    }
+
     /// По умолчанию меняется только палитра поверхностей. Режим полного пресета
     /// действует лишь пока открыт экран, чтобы следующий выбор снова был безопасным.
     private var themeChooser: some View {
@@ -624,9 +636,7 @@ struct AppearanceView: View {
             .modifier(AppearanceChoiceStyle())
             .accessibilityIdentifier("appearance.scope")
             if wholeStyle {
-                Text("Изменятся и цвета пары, шрифт, фон, карточки и иконки разделов. Некоторые стили включают тёмный режим.")
-                    .font(.subheadline).foregroundStyle(Pal.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
+                scopeNote("Сменятся фон, карточки, шрифт, иконки и цвета пары. Некоторые стили включат тёмный режим.")
                 ScrollView(.horizontal) {
                     HStack(spacing: 14) {
                         ForEach(ThemeDef.all) { theme in
@@ -639,9 +649,7 @@ struct AppearanceView: View {
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned)
             } else {
-                Text("Меняются только фон и карточки. Цвета пары и остальные настройки сохранятся.")
-                    .font(.subheadline).foregroundStyle(Pal.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
+                scopeNote("Меняются только фон и карточки. Цвета пары сохранятся.")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 208 : max(88, paletteWidth)),
                                              spacing: 10, alignment: .top)], spacing: 14) {
                     ForEach(ThemeDef.all) { t in themeTile(t) }
