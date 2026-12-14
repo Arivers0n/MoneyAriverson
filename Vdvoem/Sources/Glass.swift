@@ -200,6 +200,19 @@ struct EdgeFade: View {
             if !solid { Rectangle().fill(.regularMaterial) }
             Pal.bg.opacity(solid ? 1 : 0.88)
         }
+        .mask {
+            if solid {
+                Rectangle().fill(.black)
+            } else {
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.72),
+                    .init(color: .black.opacity(0.70), location: 0.88),
+                    .init(color: .clear, location: 1)
+                ], startPoint: side == .top ? .top : .bottom,
+                   endPoint: side == .top ? .bottom : .top)
+            }
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

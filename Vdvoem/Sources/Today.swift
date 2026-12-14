@@ -29,6 +29,44 @@ struct Avatar: View {
     }
 }
 
+private struct VDTodayBackdropKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var vdTodayBackdrop: Bool {
+        get { self[VDTodayBackdropKey.self] }
+        set { self[VDTodayBackdropKey.self] = newValue }
+    }
+}
+
+/// Fade only the edge of moving content, without drawing a second header background.
+private struct VDTodayScrollFade: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var scrolled = false
+    var enabled: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 6 }) { _, next in
+                    scrolled = next
+                }
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: scrolled && enabled && !opaque ? 20 : 0)
+                        Rectangle().fill(.black)
+                    }
+                    .animation(reduced ? nil : .easeOut(duration: 0.16), value: scrolled)
+                }
+        } else {
+            content.clipped()
+        }
+    }
+}
+
 // MARK: - Экран «Сегодня»
 
 struct TodayView: View {
@@ -41,6 +79,7 @@ struct TodayView: View {
     @AppStorage(TodayStyle.key) private var savedStyle = TodayStyle.nearby.rawValue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.screenActive) private var active
+    @Environment(\.vdTodayBackdrop) private var rootDrawsBackdrop
 
     /// Вид экрана: выбирается в «Оформлении»; для скриншотов в CI — аргументом `-layout <имя>`.
     private var style: TodayStyle {
@@ -69,8 +108,18 @@ struct TodayView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            page(style, width: max(0, proxy.size.width))
+            VStack(spacing: 0) {
+                if type < .xxLarge { title(style).padding(.bottom, 12) }
+                page(style, width: max(0, proxy.size.width))
+                    .modifier(VDTodayScrollFade(enabled: type < .xxLarge))
+            }
         }
+        .background {
+            if !rootDrawsBackdrop { TodayStyleBackground(style: style).ignoresSafeArea() }
+        }
+        .toolbarBackground(rootDrawsBackdrop ? .hidden : .automatic, for: .navigationBar)
+        .environment(\.todayPalette, TodayPalette.make(store, scheme))
+        .animation(Motion.curve(0.35), value: store.p.themeID)
     }
 
     private func title(_ st: TodayStyle) -> some View {
@@ -112,16 +161,6 @@ struct TodayView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .dockScroll()
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if type < .xxLarge {
-                title(st).padding(.bottom, 12)
-                    .background { EdgeFade(side: .top).ignoresSafeArea(edges: .top) }
-            }
-        }
-        .background(TodayStyleBackground(style: st).ignoresSafeArea())
-        // Цвета всех вариантов выводятся из темы и режима: ничего не «выбивается» при смене темы.
-        .environment(\.todayPalette, TodayPalette.make(store, scheme))
-        .animation(Motion.curve(0.35), value: store.p.themeID)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showStatus) { StatusSheet().environmentObject(store) }

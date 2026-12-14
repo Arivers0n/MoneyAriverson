@@ -137,22 +137,125 @@ def build(project,derived):
         "-disableAutomaticPackageResolution","-skipPackageUpdates",*NOSIGN,"build",cwd=project,timeout=1200)
     inspect_product(derived/"Build/Products/Release-iphoneos/Vdvoem.app")
 
+# Independently check all four inventories: enum cases, production switch,
+# route entered by each XCTest, and methods requested from xcodebuild.
+MODULE_ROUTES = (
+    "tasks","calendar","wishes","lists","chat","plans","files","cards",
+    "question","compat","games","capsule","vote","radar","notes","days",
+    "mood","dates","today","memories","places","signal","pet","movies",
+)
+MODULE_TESTS = tuple("testModule"+route.capitalize() for route in MODULE_ROUTES)
+PLAY_TESTS = ("testGameCatalog","testGameRoundAndRematch","testGameCheckers",
+              "testGameFleet","testJarAddsMood","testJarHistory")
+
+# Synthetic preview states live ONLY in the transient simulator project. Build
+# actual board states through the rules engine; never invent a pairing or token.
+PREVIEW_DATA = '''        switch Demo.screen ?? "" {
+        case "mood-empty":
+            d.jar.removeAll()
+        case "mood-filled", "mood-packed":
+            d.jar.removeAll { cal.isDate($0.date, inSameDayAs: now) }
+            let count = Demo.screen == "mood-filled" ? 12 : 39
+            let gap = min(300.0, now.timeIntervalSince(cal.startOfDay(for: now)) / Double(count))
+            for i in 0..<count {
+                let stamp = now.addingTimeInterval(-Double(count - 1 - i) * gap)
+                d.jar.append(JarBall(who: i.isMultiple(of: 2) ? .me : .partner, mood: i % 5, date: stamp))
+            }
+        case "game-ttt", "game-checkers", "game-battleship":
+            let kind: GameKind
+            let moves: [Int]
+            switch Demo.screen {
+            case "game-ttt": kind = .ttt; moves = [0, 4, 8, 2]
+            case "game-checkers": kind = .checkers; moves = [42 * 64 + 33, 21 * 64 + 28]
+            default: kind = .battleship; moves = [14, 51, 52]
+            }
+            var game = GameLogic.make(kind, starter: .me)
+            if kind == .battleship {
+                let occupied: Set<Int> = [0,1,2,3, 6,7,8, 21,22,23, 25,26, 40,41, 47,48, 60,64,68,85]
+                let fleet = (0..<100).map { occupied.contains($0) ? 1 : 0 }
+                guard let first = Battleship.ready(game, layout: fleet, by: .me),
+                      let both = Battleship.ready(first, layout: Array(fleet.reversed()), by: .partner)
+                else { preconditionFailure("Invalid demo fleet") }
+                game = both
+            }
+            for move in moves {
+                guard let next = GameLogic.play(game, move: move, by: game.turn) else {
+                    preconditionFailure("Invalid demo move")
+                }
+                game = next
+            }
+            d.matches = [game]
+        default: break
+        }
+'''
+
+def verify_routes(project,ui):
+    models=(project/"Sources/Models.swift").read_text(encoding="utf-8-sig")
+    games=(project/"Sources/Models2.swift").read_text(encoding="utf-8-sig")
+    router=(project/"Sources/VdvoemApp.swift").read_text(encoding="utf-8-sig")
+    cases=models.partition("enum Module:")[2].partition("var id:")[0]
+    dispatch=router.partition("struct ModuleView: View")[2].partition("\n}")[0]
+    declared=[part.strip() for line in re.findall(r"(?m)^[ \t]*case[ \t]+([^\n]+)",cases)
+              for part in line.split(",")]
+    routed=re.findall(r"(?m)^[ \t]*case[ \t]+\.(\w+):",dispatch)
+    exercised=re.findall(r'\bfunc\s+(testModule\w+)\(\)\s*\{\s*module\("(\w+)"',ui)
+    require(sorted(declared)==sorted(routed)==sorted(MODULE_ROUTES)
+            and sorted(exercised)==sorted(zip(MODULE_TESTS,MODULE_ROUTES)),
+            "Module, ModuleView and native route tests differ")
+    kinds=games.partition("enum GameKind:")[2].partition("var id:")[0]
+    inventory=[part.strip() for line in re.findall(r"(?m)^[ \t]*case[ \t]+([^\n]+)",kinds)
+               for part in line.split(",")]
+    catalog=re.search(r'let kinds = \[([^\]]+)\]',ui)
+    require(catalog and inventory==re.findall(r'"(\w+)"',catalog[1]),
+            "GameKind and native catalog test differ")
+
 def isolate_demo(project,ui):
     """This second project cannot send requests to production; it is never archived or published."""
+    verify_routes(project,ui.read_text(encoding="utf-8-sig"))
     sync=project/"Sources/Sync.swift"
     text=sync.read_text(encoding="utf-8-sig")
     text,n=re.subn(r'static let base\s*=\s*"https?://[^"]+"',
                    'static let base = "http://127.0.0.1:9"',text)
     require(n==1,"cannot safely isolate transport")
+    # One static match preview needs a visible second participant. No account,
+    # token, pair or connection is created. The ordinary lobby remains unpaired.
+    partner="var partnerOnServer: VDMember? { pair?.members.first { $0.id != myId } }"
+    require(text.count(partner)==1,"unknown fixture participant getter")
+    text=text.replace(partner,'''var partnerOnServer: VDMember? {
+        if Demo.screen == "game-battleship" { return VDMember(id: "fixture-b", name: "Тест Б") }
+        return pair?.members.first { $0.id != myId }
+    }''')
     sync.write_text(text,encoding="utf-8")
     demo=project/"Sources/Demo.swift"
     text=demo.read_text(encoding="utf-8-sig")
     for key in ["today-root","calendar","wishes","chat","tasks","appearance","status","more"]:
         require('case "'+key+'"' in text,"missing isolated demo route "+key)
+    for route in ["calendar","wishes","chat","tasks"]:
+        require(text.count('case "'+route+'": NavigationStack { ModuleView(module: .'+route+') }')==1,
+                "seeded route no longer opens matching module")
     # Even an accidental launch without test arguments must enter the fixture, never the main account flow.
     text,n=re.subn(r'static var screen: String\? \{ value\("-demo"\) \}',
                    'static var screen: String? { value("-demo") ?? "today-root" }',text)
     require(n==1,"cannot enforce demo-only bootstrap")
+    # Keep the existing seeded special cases. Route all other sections through
+    # the real dispatch (including LockGate). Unknown routes must not show Today.
+    fallback="default: NavigationStack { TodayView() }"
+    require(text.count(fallback)==1,"unknown demo dispatch")
+    seed="        data = d\n        seedCountersIfNeeded()"
+    require(text.count(seed)==1,"unknown fixture initialization")
+    text=text.replace(seed,PREVIEW_DATA+seed)
+    text=text.replace(fallback,'''case "mood-empty", "mood-filled", "mood-packed":
+            NavigationStack { ModuleView(module: .mood) }
+        case "game-ttt", "game-checkers", "game-battleship":
+            if let game = store.data.matches.first {
+                NavigationStack { MatchView(matchID: game.id) }
+            }
+        default:
+            if let route = Demo.screen, let module = Module(rawValue: route) {
+                NavigationStack { ModuleView(module: module) }
+            } else {
+                Text("Неизвестный тестовый раздел")
+            }''')
     text=re.sub(r'p\.myName\s*=\s*"[^"]*"','p.myName = "Тест А"',text)
     text=re.sub(r'p\.partnerName\s*=\s*"[^"]*"','p.partnerName = "Тест Б"',text)
     text=text.replace('https://example.invalid/path','http://127.0.0.1:9/fixture').replace('"example.invalid"', '"127.0.0.1/fixture"')
@@ -212,13 +315,16 @@ TEST_IDS = (
     "testDockKeepsLastCardReachable", "testPaletteSwitchAndUndo", "testWishReservationVisibility", "testAccessibilityToday", "testAccessibilityCalendar",
     "testAccessibilityTasks", "testAccessibilityWishes", "testAccessibilityChat",
     "testAccessibilityMore", "testAccessibilityAppearance", "testAccessibilityStatus",
-)
+) + MODULE_TESTS + PLAY_TESTS
 SAFE_TEST = re.compile(r"(?<![a-zA-Z0-9_])("+"|".join(TEST_IDS)+r")(?![a-zA-Z0-9_])")
 SAFE_STAGE = re.compile(
     r"(?<![a-zA-Z0-9_])VDQA:((?:today-root|tasks|calendar|wishes|more|appearance|chat|status)"
-    r":(?:dark|light):(?:portrait|landscape):(?:marker|frame|orientation|appearance|myStatus|chat|hug)"
+    r":(?:dark|light):(?:portrait|landscape):(?:marker|frame|orientation|appearance|myStatus|chat|hug|navigation)"
     r"|dock:(?:last-card-hidden|missing|overlap|destination)"
     r"|palette:(?:missing|initial|changed|undo-hidden|restored)"
+    r"|module:(?:marker|frame|action|destination|validation|cancel|lock|protected-content)"
+    r"|game:(?:catalog|pair|start|turn|cell|move|winner|rematch|history|restart)"
+    r"|jar:(?:initial|choice|selected|add|count|day|history|clear)"
     r"|(?:calendar|task|wish|launch):(?:start|select|previous|next|expand|collapse|reopen|me|partner|foreground|restore))"
     r"(?![a-zA-Z0-9_])"
 )
@@ -270,7 +376,7 @@ def read_result(path,section):
         return {}
 
 def report_result(path,suffix,expected):
-    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|audit-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
+    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|play|(?:audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
             "unknown simulated profile")
     summary=read_result(path,"summary")
     def count(k):
@@ -324,8 +430,9 @@ def test_shards(size):
     if size=="accessibility-extra-large": return [smoke]
     require(size=="large","unexpected Dynamic Type size")
     audits=tuple(t for t in TEST_IDS if t.startswith("testAccessibility"))
-    flows=tuple(t for t in TEST_IDS if t!="testScreens" and t not in audits)
-    groups=[("flows",flows,240),smoke]
+    flows=tuple(t for t in TEST_IDS if t!="testScreens" and t not in audits+MODULE_TESTS+PLAY_TESTS)
+    groups=[("flows",flows,240),("play",PLAY_TESTS,180),smoke]
+    groups.extend(("modules-"+str(i//8+1),MODULE_TESTS[i:i+8],180) for i in range(0,len(MODULE_TESTS),8))
     groups.extend(("audit-"+str(i//4+1),audits[i:i+4],300) for i in range(0,len(audits),4))
     require(flows and audits and len(TEST_IDS)==len(set(TEST_IDS))
             and sorted(t for _,cases,_ in groups for t in cases)==sorted(TEST_IDS),"incomplete UI test plan")

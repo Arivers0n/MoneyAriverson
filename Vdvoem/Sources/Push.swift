@@ -130,7 +130,9 @@ extension SyncEngine {
     func backgroundCheck() async -> [(String, String, String)] {
         guard pair != nil, let store else { return [] }
         let seen = Set(store.data.messages.map(\.id))
-        let turns = Dictionary(store.data.matches.map { ($0.id, $0.moves) }, uniquingKeysWith: max)
+        let turns = Dictionary(store.data.matches.compactMap { m -> (UUID, Int)? in
+            GameLogic.canAct(m, as: .me) ? (m.id, m.moves) : nil
+        }, uniquingKeysWith: max)
         let context = pair?.id
         do { try await pull() } catch { return [] }
         guard pair?.id == context, !Task.isCancelled, !store.p.lockApp else { return [] }
@@ -140,8 +142,8 @@ extension SyncEngine {
             let t = last.kind == "voice" ? "🎤 Голосовое сообщение" : last.text
             out.append((store.name(.partner), fresh.count > 1 ? "\(fresh.count) новых · \(t)" : t, "chat"))
         }
-        if let g = store.data.matches.first(where: { $0.state == .playing && $0.turn == .me && (turns[$0.id] ?? -1) < $0.moves }) {
-            out.append((g.kind.title, "Ваш ход — \(store.name(.partner)) сходил(а)", "games"))
+        if let g = store.data.matches.first(where: { GameLogic.canAct($0, as: .me) && (turns[$0.id] ?? -1) < $0.moves }) {
+            out.append((g.kind.title, "Ваш ход", "games"))
         }
         return out
     }

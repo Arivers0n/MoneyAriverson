@@ -8,6 +8,7 @@ private let movieStates = ["Хочу посмотреть", "Смотрю", "П�
 
 struct MoviesView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var type
     /// 0 — мой список, 1 — партнёра, 2 — общий
     @State private var tab = 2
     @State private var editing: MovieItem?
@@ -57,7 +58,10 @@ struct MoviesView: View {
         let seen = sections[2].count
         let now = sections[1].count
         let want = sections[0].count
-        return HStack(spacing: 8) {
+        let layout = type.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             stat("\(seen)", "посмотрено")
             stat("\(now)", "смотрим")
             stat("\(want)", "в планах")
@@ -67,7 +71,7 @@ struct MoviesView: View {
     private func stat(_ n: String, _ t: String) -> some View {
         VStack(spacing: 2) {
             Text(n).font(.title2.weight(.semibold)).monospacedDigit().contentTransition(.numericText())
-            Text(t).font(.caption).foregroundStyle(.secondary)
+            Text(t).font(.caption).foregroundStyle(Pal.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 12).card()
     }
@@ -166,13 +170,10 @@ struct MovieSheet: View {
                     TextField("Где остановились (сезон, серия)", text: $item.progress)
                 }
                 if item.state == 2 {
-                    HStack {
-                        Text("Оценка")
-                        Spacer()
+                    Picker("Оценка", selection: $item.rating) {
+                        Text("Без оценки").tag(0)
                         ForEach(1...5, id: \.self) { n in
-                            Image(systemName: n <= item.rating ? "star.fill" : "star")
-                                .foregroundStyle(.orange)
-                                .onTapGesture { item.rating = item.rating == n ? 0 : n; store.tap() }
+                            Text("\(n) из 5").tag(n)
                         }
                     }
                 }

@@ -65,13 +65,28 @@ extension Store {
         "с " + p.start.formatted(Date.FormatStyle().locale(ruLocale).day().month(.wide).year())
     }
 
-    func lastMood(_ w: Who) -> JarBall? { data.jar.filter { $0.who == w }.max { $0.date < $1.date } }
+    func lastMood(_ w: Who) -> JarBall? {
+        VDTodayMood.latest(in: data.jar, who: w, validMoods: jarMoods.indices)
+    }
     func battery(_ w: Who) -> BatteryInfo? { data.batteries.first { $0.who == w } }
 
     var sleepLine: String { lastSleep(of: .me).map { hoursText($0.hours) } ?? "Записать" }
     var trackerLine: String {
         let n = data.counters.reduce(0) { $0 + count($1.id, who: nil) }
         return n == 0 ? "Отметить" : "Сегодня: \(n)"
+    }
+}
+
+enum VDTodayMood {
+    static func latest(in entries: [JarBall], who: Who, validMoods: Range<Int>,
+                       now: Date = Date(), calendar: Calendar = .current) -> JarBall? {
+        guard let day = calendar.dateInterval(of: .day, for: now) else { return nil }
+        return entries.lazy
+            .filter { $0.who == who && validMoods.contains($0.mood)
+                && $0.date >= day.start && $0.date < day.end && $0.date <= now }
+            .max { a, b in
+                a.date == b.date ? a.id.uuidString < b.id.uuidString : a.date < b.date
+            }
     }
 }
 

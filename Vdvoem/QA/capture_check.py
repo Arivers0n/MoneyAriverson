@@ -19,14 +19,24 @@ from native_check import require, run
 
 QA = Path(__file__).resolve().parent
 BUNDLE = "ru.vdvoem.app"
-PLAN = (
-    ("today-root", "lagoon", "light"),
-    ("today-root", "lagoon", "dark"),
-    ("tasks", "lagoon", "dark"),
-    ("calendar", "lagoon", "dark"),
-    ("appearance", "lagoon", "dark"),
-    ("today-root", "paper", "light"),
-)
+PLAN = {
+    "phone": (
+        ("today-root", "lagoon", "dark"),
+        ("games", "lagoon", "dark"),
+        ("game-ttt", "lagoon", "light"),
+        ("game-checkers", "lagoon", "dark"),
+        ("mood-empty", "lagoon", "light"),
+        ("mood-filled", "lagoon", "dark"),
+    ),
+    "pad": (
+        ("today-root", "lagoon", "light"),
+        ("games", "lagoon", "dark"),
+        ("game-battleship", "lagoon", "dark"),
+        ("game-checkers", "lagoon", "dark"),
+        ("mood-empty", "lagoon", "light"),
+        ("mood-filled", "lagoon", "dark"),
+    ),
+}
 MARKER = r'''        .task(id: ready) { @MainActor in
             guard ready, let ticket = Demo.value("-previewTicket"),
                   UUID(uuidString: ticket) != nil,
@@ -76,7 +86,6 @@ def shot(device, plan, target):
     ticket=str(uuid.uuid4())
     args=["-demo",route,"-scheme",scheme,"-theme",theme,"-layout","nearby",
           "-AppleLanguages","(ru)","-AppleLocale","ru_RU","-previewTicket",ticket]
-    if route=="appearance": args+=["-scroll","themes"]
     run("xcrun","simctl","launch","--terminate-running-process",device,BUNDLE,*args,output=True,timeout=60)
     data=Path(run("xcrun","simctl","get_app_container",device,BUNDLE,"data",output=True).strip())
     require(data.is_absolute() and data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
@@ -116,17 +125,17 @@ def png(path,inspector):
     return data,stats
 
 def package(frames,revision):
-    require(1<=len(frames)<=2*len(PLAN),"missing previews")
+    require(1<=len(frames)<=sum(map(len, PLAN.values())),"missing previews")
     out=io.BytesIO()
     seen=set()
     pairs=set()
     rows=[]
     with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_STORED) as z:
         for family,number,data,stats in frames:
-            require(family in ["phone","pad"] and 1<=number<=len(PLAN),"unexpected frame")
+            require(family in PLAN and 1<=number<=len(PLAN[family]),"unexpected frame")
             require((family,number) not in pairs, "duplicate slot")
             pairs.add((family,number))
-            route,theme,scheme=PLAN[number-1]
+            route,theme,scheme=PLAN[family][number-1]
             digest=hashlib.sha256(data).hexdigest()
             require(digest not in seen, "duplicate screenshot")
             seen.add(digest)
@@ -161,15 +170,11 @@ def capture(app,root,inspector,output):
                 run("xcrun","simctl","bootstatus",udid,"-b",timeout=420)
                 run("xcrun","simctl","ui",udid,"content_size","large")
                 run("xcrun","simctl","install",udid,app)
-                compare={}
-                for n,plan in enumerate(PLAN,1):
+                for n,plan in enumerate(PLAN[family],1):
                     try:
                         target=confirmed_shot(udid,plan,root)
                         data,stats=png(target,inspector)
                         require(not any(data==x[2] for x in frames),"repeat")
-                        if n==1: compare["light"]=stats["mean"]
-                        if n==2 and "light" in compare:
-                            require(compare["light"]-stats["mean"]>35,"theme did not change")
                         frames.append((family,n,data,stats))
                         print("Verified",family,n,stats["width"],stats["height"])
                     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as err:
@@ -181,7 +186,7 @@ def capture(app,root,inspector,output):
                 run("xcrun","simctl","delete",udid)
     finally:
         if frames: pack(frames,output)
-    require(not errors and len(frames)==len(PLAN)*2,"incomplete simulator preview set")
+    require(not errors and len(frames)==sum(map(len, PLAN.values())),"incomplete simulator preview set")
 
 def main():
     require(sys.platform=="darwin","requires macOS and Xcode")

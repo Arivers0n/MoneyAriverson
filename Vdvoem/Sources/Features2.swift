@@ -31,54 +31,131 @@ private let dayQuestions: [String] = [
 
 struct QuestionView: View {
     @EnvironmentObject var store: Store
-    @State private var reveal = false
+    @EnvironmentObject private var sync: SyncEngine
+    @State private var date = Date()
+    @State private var editor: Draft?
 
-    private var key: String { Date().dayKey }
+    private struct Draft: Identifiable {
+        let id = UUID()
+        let day: String
+        let question: String
+        let who: Who
+        let previous: String
+    }
+
+    private var key: String { date.dayKey }
     private var question: String {
-        let d = Calendar.current.ordinality(of: .day, in: .year, for: Date()) ?? 0
+        let d = Calendar.current.ordinality(of: .day, in: .year, for: date) ?? 0
         return dayQuestions[d % dayQuestions.count]
     }
-    private var idx: Int? { store.data.answers.firstIndex { $0.id == key } }
-    private var answer: DayAnswer { idx.map { store.data.answers[$0] } ?? DayAnswer(id: key) }
+    private var answer: DayAnswer { store.data.answers.first { $0.id == key } ?? DayAnswer(id: key) }
+    private var paired: Bool { sync.isPaired }
 
     var body: some View {
+        let current = answer
+        let both = DailyAnswerPolicy.ready(current)
         Screen {
-            Text(question).font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18).card()
-            field(.me)
-            field(.partner)
-            let both = !answer.me.isEmpty && !answer.partner.isEmpty
+            VStack(alignment: .leading, spacing: 8) {
+                Text(date.formatted(Date.FormatStyle().locale(ruLocale).day().month(.wide)))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Pal.meText)
+                Text(question).font(.title2.weight(.semibold)).foregroundStyle(Pal.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18).card()
+            status(.me, value: current.me)
+            status(.partner, value: current.partner)
             if both {
-                // Ответы закрыты «защитным слоем»: стираем пальцем — и они проявляются.
                 ScratchCard(key: "answers-" + key, tint: store.partnerColor) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(store.name(.me)).font(.caption.weight(.semibold)).foregroundStyle(store.meColor)
-                        Text(answer.me)
+                        Text(store.name(.me)).font(.caption.weight(.semibold)).foregroundStyle(Pal.meText)
+                        Text(current.me)
                         Divider()
-                        Text(store.name(.partner)).font(.caption.weight(.semibold)).foregroundStyle(store.partnerColor)
-                        Text(answer.partner)
+                        Text(store.name(.partner)).font(.caption.weight(.semibold)).foregroundStyle(Pal.partnerText)
+                        Text(current.partner)
                     }
+                    .foregroundStyle(Pal.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 150, alignment: .leading).padding(16).card()
                 }
+                .id(key)
+            } else {
+                Text("Ответы скрыты, пока не ответят оба.")
+                    .font(.footnote).foregroundStyle(Pal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Ответы скрыты, пока не ответят оба.").font(.footnote).foregroundStyle(.secondary)
         }
         .navigationTitle("Вопрос дня")
+        .onAppear { date = Date() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in date = Date() }
+        .sheet(item: $editor) { d in
+            DailyAnswerEditor(question: d.question, initial: d.previous) { reply in
+                guard d.who == .me || !paired, d.day == Date().dayKey else { return }
+                let rows = store.data.answers
+                let current = rows.first(where: { $0.id == d.day }) ?? DayAnswer(id: d.day)
+                guard let next = DailyAnswerPolicy.updating(current, who: d.who, previous: d.previous, text: reply)
+                else {
+                    Toasts.shared.show("Ответ уже изменился. Откройте его снова.", symbol: "arrow.clockwise")
+                    return
+                }
+                if let i = rows.firstIndex(where: { $0.id == d.day }) { store.data.answers[i] = next }
+                else { store.data.answers.append(next) }
+            }
+        }
     }
 
-    private func field(_ w: Who) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(store.name(w)).font(.caption.weight(.semibold)).foregroundStyle(store.color(w))
-            TextField("Ваш ответ", text: Binding(
-                get: { w == .me ? answer.me : answer.partner },
-                set: { v in
-                    var a = answer
-                    if w == .me { a.me = v } else { a.partner = v }
-                    if let i = idx { store.data.answers[i] = a } else { store.data.answers.append(a) }
-                }), axis: .vertical)
-                .lineLimit(2...6)
+    private func status(_ who: Who, value: String) -> some View {
+        let answered = !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(store.name(who), systemImage: answered ? "checkmark.circle.fill" : "circle")
+                .font(.headline).foregroundStyle(who == .me ? Pal.meText : Pal.partnerText)
+            Text(answered ? "Ответ сохранён" : "Ответа пока нет")
+                .font(.subheadline).foregroundStyle(Pal.muted)
+            if who == .me || !paired {
+                Button(answered ? "Изменить ответ" : "Ответить") {
+                    editor = Draft(day: key, question: question, who: who, previous: value)
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier(who == .me ? "question.reply.me" : "question.reply.partner")
+            }
         }
-        .padding(16).card()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14).card()
+    }
+}
+
+private struct DailyAnswerEditor: View {
+    let question: String
+    let onSave: (String) -> Void
+    @State private var text: String
+
+    init(question: String, initial: String, onSave: @escaping (String) -> Void) {
+        self.question = question
+        self.onSave = onSave
+        _text = State(initialValue: initial)
+    }
+
+    var body: some View {
+        FormSheet(title: "Ответ", canSave: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  onSave: { onSave(text) }) {
+            Section { Text(question).font(.headline) }
+            Section { TextField("Ваш ответ", text: $text, axis: .vertical).lineLimit(4...12) }
+        }
+    }
+}
+
+enum DailyAnswerPolicy {
+    static func ready(_ answer: DayAnswer) -> Bool {
+        !answer.me.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && !answer.partner.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func updating(_ current: DayAnswer, who: Who, previous: String, text: String) -> DayAnswer? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, (who == .me ? current.me : current.partner) == previous else { return nil }
+        var result = current
+        if who == .me { result.me = trimmed } else { result.partner = trimmed }
+        return result
     }
 }
 
@@ -185,7 +262,38 @@ struct CompatView: View {
     }
 }
 
+/// Ответы приходят и с других устройств. В старой версии число вопросов
+/// или вариантов могло отличаться. В экран передаём уже проверенные строки.
+private struct VDCompatScore {
+    struct Row: Identifiable {
+        let id: Int
+        let question: String
+        let mine: String
+        let theirs: String
+        let same: Bool
+    }
+
+    let rows: [Row]
+    let percent: Int
+
+    init?(_ mine: CompatAnswer, _ theirs: CompatAnswer) {
+        guard !compatQuestions.isEmpty,
+              mine.answers.count == compatQuestions.count,
+              theirs.answers.count == compatQuestions.count else { return nil }
+        var checked = [Row]()
+        for i in compatQuestions.indices {
+            let item = compatQuestions[i]
+            let a = mine.answers[i], b = theirs.answers[i]
+            guard item.a.indices.contains(a), item.a.indices.contains(b) else { return nil }
+            checked.append(Row(id: i, question: item.q, mine: item.a[a], theirs: item.a[b], same: a == b))
+        }
+        rows = checked
+        percent = checked.filter(\.same).count * 100 / checked.count
+    }
+}
+
 struct PairCompatView: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @State private var q = 0
     @State private var picks: [Int] = []
@@ -201,28 +309,39 @@ struct PairCompatView: View {
     private var lastDone: Bool { lastRound > 0 && answer(lastRound, .me) != nil && answer(lastRound, .partner) != nil }
 
     /// Раунд, который идёт сейчас. Завершённый показывается как итог, пока вы не начнёте новый.
-    private var round: Int { lastDone && skipped >= lastRound ? lastRound + 1 : max(1, lastRound) }
+    private var round: Int {
+        let last = lastRound
+        return lastDone && skipped >= last && last < Int.max ? last + 1 : max(1, last)
+    }
 
     private var finished: [Int] {
         Set(store.data.compatAnswers.map { $0.round }).filter { answer($0, .me) != nil && answer($0, .partner) != nil }.sorted(by: >)
     }
 
-    private func percent(_ r: Int) -> Int {
-        guard let a = answer(r, .me), let b = answer(r, .partner) else { return 0 }
-        return zip(a.answers, b.answers).filter { $0.0 == $0.1 }.count * 100 / compatQuestions.count
+    private func historyScore(_ r: Int) -> String {
+        guard let a = answer(r, .me), let b = answer(r, .partner),
+              let score = VDCompatScore(a, b) else { return "Нет данных" }
+        return "\(score.percent)%"
     }
 
     var body: some View {
         let r = round
         let mine = answer(r, .me), theirs = answer(r, .partner)
         Screen {
-            if mine == nil { question(r) }
-            else if theirs == nil { waiting }
-            else { result(r) }
+            if let mine, let theirs {
+                if let score = VDCompatScore(mine, theirs) {
+                    result(r, score: score)
+                } else {
+                    Text("Вопросы или варианты ответов не совпадают с этой версией теста.")
+                        .multilineTextAlignment(.center)
+                    newRound(r)
+                }
+            } else if mine != nil { waiting }
+            else { question(r) }
             if !finished.isEmpty && mine == nil { history }
         }
-        .animation(Motion.spring, value: mine != nil)
-        .animation(Motion.spring, value: theirs != nil)
+        .animation(motionActive ? Motion.spring : nil, value: mine != nil)
+        .animation(motionActive ? Motion.spring : nil, value: theirs != nil)
         .navigationTitle("Тест на совместимость")
     }
 
@@ -238,7 +357,9 @@ struct PairCompatView: View {
             }
             ProgressView(value: Double(q), total: Double(compatQuestions.count)).tint(store.meColor)
             Text(item.q).font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
-                .id("q\(q)").transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+                .id("q\(q)")
+                .transition(motionActive ? .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                                       removal: .move(edge: .leading).combined(with: .opacity)) : .identity)
             ForEach(item.a.indices, id: \.self) { i in
                 Button { pick(i, round: r) } label: {
                     Text(item.a[i]).font(.body.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
@@ -249,13 +370,13 @@ struct PairCompatView: View {
             Text("Отвечайте честно: партнёр увидит ваши ответы только после того, как ответит сам.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 6)
         }
-        .animation(Motion.spring, value: q)
+        .animation(motionActive ? Motion.curve(0.24) : nil, value: q)
     }
 
     private func pick(_ i: Int, round r: Int) {
         store.tap()
         picks.append(i)
-        if q + 1 < compatQuestions.count { withAnimation(Motion.spring) { q += 1 } }
+        if q + 1 < compatQuestions.count { q += 1 }
         else {
             store.data.compatAnswers.append(CompatAnswer(round: r, who: .me, answers: picks))
             store.success()
@@ -289,38 +410,42 @@ struct PairCompatView: View {
 
     // Итог
 
-    private func result(_ r: Int) -> some View {
-        let a = answer(r, .me)!, b = answer(r, .partner)!
-        let pct = percent(r)
+    private func newRound(_ r: Int) -> some View {
+        Button {
+            revealed = false
+            withAnimation(motionActive ? Motion.spring : nil) { skipped = r }
+        } label: { Text("Новый раунд").bigButton() }
+        .disabled(r == Int.max)
+    }
+
+    private func result(_ r: Int, score: VDCompatScore) -> some View {
+        let pct = score.percent
         return VStack(spacing: 14) {
             ZStack {
                 Circle().stroke(Pal.field, lineWidth: 14)
-                Circle().trim(from: 0, to: revealed ? CGFloat(pct) / 100 : 0)
+                Circle().trim(from: 0, to: revealed || !motionActive ? CGFloat(pct) / 100 : 0)
                     .stroke(AngularGradient(colors: [store.meColor, store.partnerColor], center: .center), style: StrokeStyle(lineWidth: 14, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text("\(pct)%").font(.system(size: 52, weight: .semibold, design: .rounded)).contentTransition(.numericText())
             }
             .frame(width: 180, height: 180).padding(.top, 20)
-            .onAppear { withAnimation(.easeOut(duration: 1.1)) { revealed = true } }
+            .onAppear { withAnimation(motionActive ? .easeOut(duration: 0.6) : nil) { revealed = true } }
             Text(pct >= 70 ? "Вы на одной волне" : (pct >= 40 ? "Отличный баланс — есть о чём поговорить" : "Противоположности притягиваются"))
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
-            ForEach(compatQuestions.indices, id: \.self) { i in
-                let same = i < a.answers.count && i < b.answers.count && a.answers[i] == b.answers[i]
+            ForEach(score.rows) { row in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(compatQuestions[i].q).font(.subheadline.weight(.semibold))
+                        Text(row.question).font(.subheadline.weight(.semibold))
                         Spacer()
-                        Image(systemName: same ? "checkmark.circle.fill" : "xmark.circle")
-                            .foregroundStyle(same ? Color.green : Color.secondary)
+                        Image(systemName: row.same ? "checkmark.circle.fill" : "xmark.circle")
+                            .foregroundStyle(row.same ? Color.green : Color.secondary)
                     }
-                    if i < a.answers.count, i < b.answers.count {
-                        Text("\(store.name(.me)): \(compatQuestions[i].a[a.answers[i]])  ·  \(store.name(.partner)): \(compatQuestions[i].a[b.answers[i]])")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text("\(store.name(.me)): \(row.mine)  ·  \(store.name(.partner)): \(row.theirs)")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading).card()
             }
-            Button { revealed = false; withAnimation(Motion.spring) { skipped = r } } label: { Text("Новый раунд").bigButton() }
+            newRound(r)
         }
         .onAppear { store.data.compat = CompatResult(percent: pct, date: Date()) }
     }
@@ -332,7 +457,7 @@ struct PairCompatView: View {
                 HStack {
                     Text("Раунд \(r)").font(.subheadline)
                     Spacer()
-                    Text("\(percent(r))%").font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text(historyScore(r)).font(.subheadline.weight(.semibold).monospacedDigit())
                 }
                 .padding(12).card()
             }
@@ -355,22 +480,16 @@ struct CapsuleView: View {
             }
             ForEach(store.data.capsules.sorted { $0.opens < $1.opens }) { c in
                 let ready = c.opens <= Date()
-                Button { if ready { opened = c } } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: ready ? "envelope.open" : "lock.fill").font(.title2).foregroundStyle(store.color(c.from))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(c.title).font(.body.weight(.semibold))
-                            Text(ready ? "Можно открыть" : "Откроется \(c.opens.formatted(Date.FormatStyle().locale(ruLocale).day().month(.wide).year()))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if !ready {
-                            HoldTrash { withAnimation { store.data.capsules.removeAll { $0.id == c.id } } }
-                        }
+                HStack(spacing: 10) {
+                    if ready {
+                        Button { opened = c } label: { capsuleLabel(c, ready: true) }
+                            .buttonStyle(PressStyle())
+                    } else {
+                        capsuleLabel(c, ready: false)
+                        HoldTrash { remove(c) }
                     }
-                    .padding(14).card()
                 }
-                .buttonStyle(PressStyle())
+                .padding(14).card()
             }
         }
         .pairToolbar(scope: false, add: { adding = true })
@@ -388,6 +507,40 @@ struct CapsuleView: View {
             }
         }
     }
+
+    private func capsuleLabel(_ c: TimeCapsule, ready: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: ready ? "envelope.open" : "lock.fill")
+                .font(.title2).foregroundStyle(Pal.meText)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(c.title).font(.body.weight(.semibold)).foregroundStyle(Pal.ink)
+                Text(ready ? "Можно открыть" : "Откроется \(c.opens.formatted(Date.FormatStyle().locale(ruLocale).day().month(.wide).year()))")
+                    .font(.caption).foregroundStyle(Pal.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func remove(_ c: TimeCapsule) {
+        guard store.data.capsules.contains(c), c.opens > Date() else { return }
+        store.data.capsules.removeAll { $0.id == c.id }
+        for id in CapsuleReminder.removalIDs(for: c, remaining: store.data.capsules) {
+            Notifier.cancel(id)
+        }
+    }
+}
+
+enum CapsuleReminder {
+    static func id(_ capsule: TimeCapsule) -> String { "capsule-" + capsule.id.uuidString }
+
+    static func removalIDs(for capsule: TimeCapsule, remaining: [TimeCapsule], now: Date = Date()) -> [String] {
+        let hasOtherLegacy = remaining.contains { $0.id != capsule.id && $0.title == capsule.title && $0.opens > now }
+        return hasOtherLegacy ? [id(capsule)] : [id(capsule), "capsule-" + capsule.title]
+    }
 }
 
 struct AddCapsuleSheet: View {
@@ -397,10 +550,23 @@ struct AddCapsuleSheet: View {
     @State private var date = Calendar.current.date(byAdding: .year, value: 1, to: Date()) ?? Date()
     @State private var from: Who = .me
 
+    private var earliestDay: Date {
+        let calendar = Calendar.current
+        let now = Date()
+        return calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+    }
+
     var body: some View {
-        FormSheet(title: "Письмо в будущее", canSave: !title.isEmpty && !text.isEmpty, onSave: {
-            store.data.capsules.append(TimeCapsule(title: title, text: text, opens: date, from: from))
-            if store.p.notifications { Notifier.schedule(id: "capsule-\(title)", title: "Капсула времени", body: title, at: date) }
+        let subject = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let letter = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let opens = Calendar.current.startOfDay(for: date)
+        FormSheet(title: "Письмо в будущее", canSave: !subject.isEmpty && !letter.isEmpty && opens >= earliestDay, onSave: {
+            guard !subject.isEmpty, !letter.isEmpty, opens >= earliestDay else { return }
+            let capsule = TimeCapsule(title: subject, text: letter, opens: opens, from: from)
+            store.data.capsules.append(capsule)
+            if store.p.notifications {
+                Notifier.schedule(id: CapsuleReminder.id(capsule), title: "Капсула времени", body: "Письмо можно открыть", at: capsule.opens)
+            }
         }) {
             Section {
                 TextField("Тема", text: $title)
@@ -408,7 +574,7 @@ struct AddCapsuleSheet: View {
                 WhoPicker(who: $from)
             }
             Section("Когда открыть") {
-                DatePicker("Дата", selection: $date, in: Date()..., displayedComponents: .date)
+                DatePicker("Дата", selection: $date, in: earliestDay..., displayedComponents: .date)
             }
         }
     }
@@ -456,14 +622,35 @@ struct VoteView: View {
     }
 
     private func vote(_ p: Poll, _ o: PollOption) {
-        guard let pi = store.data.polls.firstIndex(where: { $0.id == p.id }) else { return }
-        for oi in store.data.polls[pi].options.indices {
-            store.data.polls[pi].options[oi].voters.removeAll { $0 == voter }
-        }
-        if let oi = store.data.polls[pi].options.firstIndex(where: { $0.id == o.id }) {
-            if !o.voters.contains(voter) { store.data.polls[pi].options[oi].voters.append(voter) }
-        }
+        guard let pi = store.data.polls.firstIndex(where: { $0.id == p.id }),
+              let latest = PollVoting.cast(on: store.data.polls[pi], option: o.id, voter: voter)
+        else { return }
+        if latest != store.data.polls[pi] { store.data.polls[pi] = latest }
         store.tap()
+    }
+}
+
+enum PollVoting {
+    static func cast(on current: Poll, option: UUID, voter: Who) -> Poll? {
+        guard current.options.filter({ $0.id == option }).count == 1 else { return nil }
+        var result = current
+        for index in result.options.indices {
+            if result.options[index].id == option {
+                if result.options[index].voters.filter({ $0 == voter }).count != 1 {
+                    result.options[index].voters.removeAll { $0 == voter }
+                    result.options[index].voters.append(voter)
+                }
+            } else {
+                result.options[index].voters.removeAll { $0 == voter }
+            }
+        }
+        return result
+    }
+
+    static func cleanOptions(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        return raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 }
 
@@ -473,8 +660,11 @@ struct AddPollSheet: View {
     @State private var options = ["", ""]
 
     var body: some View {
-        FormSheet(title: "Голосование", canSave: !question.isEmpty && options.filter { !$0.isEmpty }.count >= 2, onSave: {
-            store.data.polls.insert(Poll(question: question, options: options.filter { !$0.isEmpty }.map { PollOption(text: $0) }), at: 0)
+        let prompt = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let choices = PollVoting.cleanOptions(options)
+        FormSheet(title: "Голосование", canSave: !prompt.isEmpty && choices.count >= 2, onSave: {
+            guard !prompt.isEmpty, choices.count >= 2 else { return }
+            store.data.polls.insert(Poll(question: prompt, options: choices.map { PollOption(text: $0) }), at: 0)
         }) {
             Section { TextField("Вопрос", text: $question) }
             Section("Варианты") {

@@ -12,7 +12,7 @@ jobs:
   verify:
     if: github.repository == 'Arivers0n/MoneyAriverson' && github.run_attempt == '1'
     runs-on: macos-15
-    timeout-minutes: 85
+    timeout-minutes: 110
     env:
       GIT_TERMINAL_PROMPT: '0'
       PYTHONUNBUFFERED: '1'

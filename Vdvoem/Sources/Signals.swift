@@ -37,7 +37,7 @@ extension Store {
 
 struct SignalView: View {
     @EnvironmentObject private var sync: SyncEngine
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @VDMotionActive private var motionActive
     @Environment(\.dynamicTypeSize) private var type
     private var canSend: Bool { Demo.screen != nil || (sync.isPaired && sync.status != .waitingPartner) }
     private var subtitle: String {
@@ -69,10 +69,9 @@ struct SignalView: View {
                 Button {
                     guard canSend else { return }
                     store.sendSignal("miss")
-                    guard !reduced else { return }
-                    burst += 1
+                    guard motionActive else { return }
+                    burst &+= 1
                     withAnimation(Motion.spring) { pulse = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { withAnimation(Motion.spring) { pulse = false } }
                 } label: {
                     ZStack {
                         Circle().fill(Color(hex: "FF5C8A").opacity(0.14)).frame(width: 250, height: 250)
@@ -81,18 +80,29 @@ struct SignalView: View {
                             .font(.system(size: 130))
                             .foregroundStyle(Color(hex: "F43F5E"))
                             
-                            .scaleEffect(pulse ? 1.18 : 1)
-                        Text("\(missMe + missThem)").font(.system(size: 34, weight: .medium)).foregroundStyle(.white)
+                            .scaleEffect(pulse && motionActive ? 1.12 : 1)
+                        Text("\(missMe + missThem)").font(.title.weight(.semibold)).foregroundStyle(.white)
                             .contentTransition(.numericText()).offset(y: -4)
                     }
                 }
                 .buttonStyle(PressStyle())
-                .overlay { if !reduced { HeartBurst(trigger: burst).allowsHitTesting(false) } }
+                .overlay { if motionActive { HeartBurst(trigger: burst).allowsHitTesting(false) } }
+                .task(id: burst) {
+                    guard pulse, motionActive else { return }
+                    do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
+                    withAnimation(motionActive ? Motion.spring : nil) { pulse = false }
+                }
+                .onChange(of: motionActive) { _, on in
+                    if !on { pulse = false }
+                }
                 .disabled(!canSend)
                 .accessibilityLabel("Скучаю по тебе")
                 .accessibilityValue("Всего сигналов: \(missMe + missThem)")
 
-                HStack(spacing: 12) {
+                let countLayout = type.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 8))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                countLayout {
                     count(.me, missMe)
                     count(.partner, missThem)
                 }
@@ -100,7 +110,7 @@ struct SignalView: View {
                 Text("Другие сигналы").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: type >= .xxLarge ? 230 : 144), spacing: 12)], spacing: 12) {
                     ForEach(signalKinds.dropFirst()) { k in
-                        Button { store.sendSignal(k.id) } label: {
+                        Button { if canSend { store.sendSignal(k.id) } } label: {
                             HStack(spacing: 10) {
                                 Text(k.emoji).font(.system(size: 30))
                                 Text(k.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
@@ -137,12 +147,12 @@ struct SignalView: View {
         .scrollIndicators(.hidden)
         .background(ThemeBackground())
         .navigationTitle("Сигнал")
-        .animation(Motion.spring, value: store.data.signals.count)
+        .animation(motionActive ? Motion.spring : nil, value: store.data.signals.count)
     }
 
     private func count(_ w: Who, _ n: Int) -> some View {
         VStack(spacing: 2) {
-            Text("\(n)").font(.system(size: 28, weight: .medium)).contentTransition(.numericText())
+            Text("\(n)").font(.title2.weight(.semibold)).contentTransition(.numericText())
             Text("\(store.name(w)) скучает").font(.caption).foregroundStyle(w == .me ? Pal.meText : Pal.partnerText).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 12).card()

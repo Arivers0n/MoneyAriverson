@@ -299,6 +299,8 @@ struct ScratchCard<Content: View>: View {
         ZStack {
             Canvas { ctx, sz in
                 ctx.drawLayer { l in
+                    let surface = Path(CGRect(origin: .zero, size: sz))
+                    l.fill(surface, with: .color(Pal.card))
                     l.fill(Path(CGRect(origin: .zero, size: sz)),
                            with: .linearGradient(Gradient(colors: [tint.opacity(0.95), tint.opacity(0.65), Color(hex: "B7A6FF")]),
                                                  startPoint: .zero, endPoint: CGPoint(x: sz.width, y: sz.height)))
@@ -323,7 +325,11 @@ struct ScratchCard<Content: View>: View {
                     Image(systemName: "hand.draw.fill").font(.system(size: 26))
                     Text(hint).font(.subheadline.weight(.semibold))
                 }
-                .foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 4)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 12))
+                .padding(8)
                 .allowsHitTesting(false)
             }
         }
@@ -378,7 +384,7 @@ final class DialState: ObservableObject {
         hover = nil
         feedback.prepare()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.7)) { active = true }
+        withAnimation(Motion.reduced ? nil : Motion.enter) { active = true }
     }
 
     func move(to p: CGPoint) {
@@ -400,13 +406,14 @@ final class DialState: ObservableObject {
 
     /// Палец отпущен: возвращает выбранный пункт.
     func end() -> DialItem? {
-        let pick = hover.map { items[$0] }
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) { active = false; hover = nil }
+        let pick = hover.flatMap { items.indices.contains($0) ? items[$0] : nil }
+        withAnimation(Motion.reduced ? nil : Motion.curve(0.18)) { active = false; hover = nil }
         return pick
     }
 }
 
 struct DialBubble: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     let emoji: String
     let angle: Double
@@ -420,9 +427,9 @@ struct DialBubble: View {
         Text(emoji).font(.system(size: 30))
             .frame(width: 54, height: 54)
             .background(Circle().fill(fill))
-            .scaleEffect(on ? 1.35 : 1)
+            .scaleEffect(on && motionActive ? 1.18 : 1)
             .offset(x: dx, y: dy)
-            .animation(Motion.bouncy, value: on)
+            .animation(motionActive ? Motion.bouncy : nil, value: on)
     }
 }
 

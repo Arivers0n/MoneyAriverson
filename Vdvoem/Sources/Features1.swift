@@ -342,7 +342,7 @@ struct NotesView: View {
         let sorted = store.data.notes.sorted { ($0.pinned ? 1 : 0, $0.date) > ($1.pinned ? 1 : 0, $1.date) }
         Screen {
             if sorted.isEmpty {
-                EmptyState(icon: "note.text", title: "Общие заметки", text: "Пароли от wifi, размеры, идеи — всё в одном месте.",
+                EmptyState(icon: "note.text", title: "Общие заметки", text: "Списки, размеры и идеи в одном месте.",
                            action: "Новая заметка", onTap: { editing = Note(title: "") })
             }
             ForEach(sorted) { n in
@@ -398,8 +398,12 @@ struct NoteEditor: View {
 
 struct FilesView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var phase
     @State private var importing = false
     @State private var preview: URL?
+    @State private var pendingDelete: FileItem?
+    @State private var problem: String?
+    @State private var showError = false
 
     private var dir: URL {
         let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Files")
@@ -410,40 +414,116 @@ struct FilesView: View {
     var body: some View {
         Screen {
             if store.data.files.isEmpty {
-                EmptyState(icon: "folder", title: "Общие файлы", text: "Билеты, документы, фото. Раздел закрыт Face ID.",
+                EmptyState(icon: "folder", title: "Файлы на устройстве",
+                           text: "Билеты, документы и фото. Для входа нужен Face ID, Touch ID или код устройства.",
                            action: "Добавить файл", onTap: { importing = true })
             }
             ForEach(store.data.files) { f in
-                HStack(spacing: 12) {
-                    Image(systemName: "doc").font(.title2).foregroundStyle(store.meColor)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(f.name).font(.body.weight(.medium)).lineLimit(1)
-                        Text(f.date.formatted(Date.FormatStyle().locale(ruLocale).day().month().year())).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Button {
+                        guard let url = storedFile(f) else {
+                            showProblem("Файл больше не доступен на этом устройстве."); return
+                        }
+                        preview = url
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "doc").font(.title2).foregroundStyle(Pal.meText)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(f.name).font(.body.weight(.medium)).foregroundStyle(Pal.ink)
+                                Text(f.date.formatted(Date.FormatStyle().locale(ruLocale).day().month().year()))
+                                    .font(.caption).foregroundStyle(Pal.muted)
+                            }
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    Spacer()
-                    ShareLink(item: dir.appendingPathComponent(f.stored)) { Image(systemName: "square.and.arrow.up") }
-                    Button(role: .destructive) {
-                        try? FileManager.default.removeItem(at: dir.appendingPathComponent(f.stored))
-                        store.data.files.removeAll { $0.id == f.id }
-                    } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
+                    .buttonStyle(PressStyle())
+                    Menu {
+                        if let url = storedFile(f) {
+                            ShareLink(item: url) { Label("Поделиться", systemImage: "square.and.arrow.up") }
+                        }
+                        Button("Удалить", systemImage: "trash", role: .destructive) { pendingDelete = f }
+                    } label: {
+                        Image(systemName: "ellipsis").foregroundStyle(Pal.meText)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Действия с файлом")
                 }
-                .padding(14).card()
-                .onTapGesture { preview = dir.appendingPathComponent(f.stored) }
+                .padding(12).card()
             }
         }
         .pairToolbar(scope: false, add: { importing = true })
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { res in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { res in
             guard case .success(let urls) = res else { return }
+            var added: [FileItem] = []
             for u in urls {
-                let ok = u.startAccessingSecurityScopedResource()
-                defer { if ok { u.stopAccessingSecurityScopedResource() } }
+                let scoped = u.startAccessingSecurityScopedResource()
+                defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+                guard regularFile(u) else { continue }
                 let stored = UUID().uuidString + "-" + u.lastPathComponent
                 if (try? FileManager.default.copyItem(at: u, to: dir.appendingPathComponent(stored))) != nil {
-                    store.data.files.append(FileItem(name: u.lastPathComponent, stored: stored))
+                    added.append(FileItem(name: u.lastPathComponent, stored: stored))
                 }
             }
+            if !added.isEmpty { store.data.files.append(contentsOf: added) }
+            if added.count != urls.count { showProblem("Не все файлы удалось скопировать. Проверьте, доступны ли они на устройстве.") }
         }
         .quickLookPreview($preview)
+        .onChange(of: phase) { _, value in
+            if value != .active { preview = nil }
+        }
+        .confirmationDialog("Удалить файл с этого устройства?", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+        ), titleVisibility: .visible, presenting: pendingDelete) { f in
+            Button("Удалить", role: .destructive) { remove(f) }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Файлы", isPresented: $showError) {
+            Button("OK") {}
+        } message: { Text(problem ?? "") }
+    }
+
+    private func localPath(_ name: String) -> URL? {
+        VDSavedFilePath.url(for: name, in: dir)
+    }
+
+    private func storedFile(_ file: FileItem) -> URL? {
+        guard let u = localPath(file.stored), regularFile(u) else { return nil }
+        return u
+    }
+
+    private func regularFile(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+        return values.isRegularFile == true && values.isSymbolicLink != true
+    }
+
+    private func remove(_ f: FileItem) {
+        guard store.data.files.contains(f), let u = storedFile(f) else {
+            showProblem("Файл не найден. Запись оставлена без изменений."); return
+        }
+        do {
+            try FileManager.default.removeItem(at: u)
+            store.data.files.removeAll { $0.id == f.id }
+        } catch { showProblem("Не удалось удалить файл. Запись сохранена.") }
+    }
+
+    private func showProblem(_ text: String) {
+        problem = text
+        showError = true
     }
 }
+
+enum VDSavedFilePath {
+    static func url(for name: String, in directory: URL) -> URL? {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\"), !name.utf8.contains(0) else { return nil }
+        let parent = directory.standardizedFileURL
+        let child = parent.appendingPathComponent(name, isDirectory: false).standardizedFileURL
+        return child.deletingLastPathComponent().path == parent.path ? child : nil
+    }
+}
+
 

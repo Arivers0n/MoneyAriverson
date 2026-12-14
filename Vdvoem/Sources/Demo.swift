@@ -28,16 +28,10 @@ extension Store {
         p.onboarded = true
         p.start = Calendar.current.date(byAdding: .day, value: -1291, to: Date()) ?? Date()
 
-        let id = Demo.value("-theme") ?? "lagoon"
-        let look = ThemeLook.of(id)
-        p.themeID = id
-        p.iconStyle = look.icon
-        p.design = look.font
-        p.radius = look.radius
-        p.bgPattern = look.pattern
+        let theme = ThemeDef.find(Demo.value("-theme") ?? "lagoon")
+        p.theme = Demo.value("-scheme") == "dark" ? .dark : .light
+        p = VDThemeSelection(p).choosing(theme, wholeStyle: true).writing(to: p)
         if let v = Demo.value("-icons"), let n = Int(v) { p.iconStyle = n }
-        if let pair = look.pair { p.myHex = pair.0; p.partnerHex = pair.1 }
-        p.theme = look.mode ?? (Demo.value("-scheme") == "dark" ? .dark : .light)
         d.profile = p
 
         let now = Date()
@@ -100,7 +94,8 @@ extension Store {
         var v = ChatMessage(text: "🎤 Голосовое", from: .partner, date: now.addingTimeInterval(-1500))
         v.kind = "voice"; v.dur = 7
         v.wave = [4, 9, 16, 22, 12, 18, 26, 14, 8, 20, 28, 17, 10, 6, 14, 22, 25, 12, 7, 15, 19, 9, 5, 11, 16, 8, 4, 10, 18, 13, 6, 3, 9, 14, 7, 4, 8, 12, 6, 3, 5, 9, 4, 2]
-        d.messages.insert(v, at: 1)
+        d.messages.append(v)
+        d.messages.sort { $0.date < $1.date }
         // Настроения за неделю
         let cal2 = Calendar.current
         for back in 1...6 {

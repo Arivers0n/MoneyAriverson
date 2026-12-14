@@ -76,6 +76,7 @@ struct RootView: View {
     @EnvironmentObject private var links: VDLinkQueue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
     @State private var requested: Module?
 
     private var tabs: [AppTab] {
@@ -99,6 +100,7 @@ struct RootView: View {
             if dock.hidden { WallpaperView(id: store.p.wallpaper) }
         }
         .ignoresSafeArea()
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.p.themeID)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -113,6 +115,7 @@ struct RootView: View {
                     else if let m = Module(rawValue: t.id) { ModuleView(module: m) }
                 }
                 .environment(\.screenActive, on)
+                .environment(\.vdTodayBackdrop, t.id == Module.today.rawValue)
                 .opacity(on ? 1 : 0)
                 .allowsHitTesting(on)
                 .accessibilityHidden(!on)
@@ -126,6 +129,7 @@ struct RootView: View {
     var body: some View {
         GeometryReader { proxy in
             let rail = proxy.size.width >= 760 && !type.isAccessibilitySize
+            let showDock = !rail && !typing && !dock.hidden
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     if rail {
@@ -133,9 +137,17 @@ struct RootView: View {
                     }
                     pages.modifier(VDNoBottomHaze())
                         .clipped()
+                        .mask {
+                            VStack(spacing: 0) {
+                                Rectangle().fill(.black)
+                                LinearGradient(colors: [.black, .black.opacity(0.85), .clear],
+                                               startPoint: .top, endPoint: .bottom)
+                                    .frame(height: showDock && !opaque && !type.isAccessibilitySize ? 22 : 0)
+                            }
+                        }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !rail && !typing && !dock.hidden {
+                if showDock {
                     // A separate dock row gives scrollable content a hard lower edge.
                     // A safe-area overlay lets the glass sample text on some iOS 26 screens.
                     GlassDock(tabs: tabs, selected: selection)

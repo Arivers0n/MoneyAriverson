@@ -13,8 +13,10 @@ extension Store {
 
     func match(_ id: UUID) -> GameMatch? { data.matches.first { $0.id == id } }
 
-    func move(_ id: UUID, _ index: Int, by who: Who) {
+    func move(_ id: UUID, _ index: Int, by who: Who, expectedMoves: Int? = nil) {
         guard let i = data.matches.firstIndex(where: { $0.id == id }),
+              expectedMoves == nil || expectedMoves == data.matches[i].moves,
+              !data.matches[i].kind.needsPair || who == .me,
               let n = GameLogic.play(data.matches[i], move: index, by: who) else { return }
         data.matches[i] = n
         if n.state == .won { success() } else { tap() }
@@ -37,151 +39,218 @@ extension Store {
     func deleteMatch(_ id: UUID) { data.matches.removeAll { $0.id == id } }
 
     func myTurnCount() -> Int {
-        data.matches.filter { $0.state == .playing && $0.turn == .me }.count
+        data.matches.filter { GameLogic.canAct($0, as: .me) }.count
     }
 }
 
-// MARK: - Список игр
+// MARK: - Каталог и продолжение партии
+
+/// Единая подпись для списка и доски. Для одновременного выбора нет одного «чей ход».
+private struct VDGameStatus {
+    let title: String
+    let spotlight: Who?
+
+    init(_ m: GameMatch, local: Bool, me: String, partner: String) {
+        func name(_ w: Who) -> String { w == .me ? me : partner }
+        switch m.state {
+        case .won:
+            title = m.winner.map { "Победа: \(name($0))" } ?? "Партия завершена"
+            spotlight = m.winner
+        case .draw:
+            title = "Ничья"
+            spotlight = nil
+        case .playing:
+            switch m.kind {
+            case .rps:
+                let round = max(1, m.extra?.last ?? 1)
+                let complete = m.board.count == 2 && !m.board.contains(0)
+                title = complete ? "Раунд \(max(1, round - 1)) завершён" : "Раунд \(round)"
+                spotlight = nil
+            case .battleship where !Battleship.bothReady(m):
+                let ready = ((m.aux ?? 0) & 1) != 0
+                title = ready ? "Ждём второй флот" : "Расставьте корабли"
+                spotlight = ready ? .partner : .me
+            case .hangman where m.word == nil:
+                title = m.starter == .me ? "Загадайте слово" : "\(partner) загадывает слово"
+                spotlight = m.starter
+            case .hangman:
+                title = m.starter == .me ? "\(partner) угадывает" : "Угадывайте слово"
+                spotlight = m.turn
+            case .durak where m.turn == .me:
+                title = m.starter == .me ? "Ваша атака" : "Ваша защита"
+                spotlight = .me
+            default:
+                title = local || m.turn == .partner ? "Ход: \(name(m.turn))" : "Ваш ход"
+                spotlight = m.turn
+            }
+        }
+    }
+}
 
 struct GamesView: View {
     @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @EnvironmentObject var sync: SyncEngine
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .subheadline) private var titleSpace: CGFloat = 38
     @State private var openID: UUID?
     @State private var appeared = false
+    @State private var allPlaying = false
+    @State private var allFinished = false
 
-    private var playing: [GameMatch] { store.data.matches.filter { $0.state == .playing }.sorted { $0.updated > $1.updated } }
-    private var finished: [GameMatch] { store.data.matches.filter { $0.state != .playing }.sorted { $0.updated > $1.updated } }
+    private var local: Bool { !sync.isPaired && sync.status == .notPaired }
+    private var columns: [GridItem] {
+        if type.isAccessibilitySize { return [GridItem(.flexible())] }
+        let minimum: CGFloat = type >= .xxLarge ? 212 : 140
+        return [GridItem(.adaptive(minimum: minimum), spacing: 12, alignment: .top)]
+    }
 
     var body: some View {
+        let ordered = store.data.matches.sorted { $0.updated > $1.updated }
+        let playing = ordered.filter { $0.state == .playing }
+        let finished = ordered.filter { $0.state != .playing }
         Screen {
             scoreboard
-
-            SectionTitle("Новая партия")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                ForEach(Array(GameKind.allCases.enumerated()), id: \.element) { idx, k in
-                    let locked = k.needsPair && sync.status == .notPaired
-                    Button {
-                        let m = store.newMatch(k)
-                        openID = m.id
-                    } label: { kindTile(k, locked: locked) }
-                    .buttonStyle(PressStyle())
-                    .disabled(locked)
-                    .opacity(appeared || !motionActive ? 1 : 0)
-                    .offset(y: appeared || !motionActive ? 0 : 12)
-                    .scaleEffect(appeared || !motionActive ? 1 : 0.97)
-                    .animation(motionActive ? Motion.curve(0.28).delay(Double(min(idx, 6)) * 0.03) : nil, value: appeared)
-                }
-            }
-
             if !playing.isEmpty {
-                SectionTitle("Идут сейчас")
-                VStack(spacing: 0) {
-                    ForEach(playing) { m in
-                        Button { openID = m.id } label: { matchRow(m) }.buttonStyle(PressStyle())
-                        if m.id != playing.last?.id { Divider().padding(.leading, 72) }
-                    }
+                SectionTitle("Продолжить")
+                matches(playing, active: true, expanded: $allPlaying)
+            }
+            SectionTitle("Новая партия")
+            if sync.partnerOnServer == nil {
+                Label(local ? "Играйте по очереди на одном устройстве. Для игр с замком подключите пару."
+                            : "Когда партнёр присоединится, откроются игры с замком.",
+                      systemImage: local ? "person.2" : "clock")
+                    .font(.footnote).foregroundStyle(Pal.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                ForEach(Array(GameKind.allCases.enumerated()), id: \.element) { index, kind in
+                    gameTile(kind, index: index)
                 }
-                .card()
             }
             if !finished.isEmpty {
                 SectionTitle("Сыграны")
-                VStack(spacing: 0) {
-                    ForEach(finished.prefix(10)) { m in
-                        Button { openID = m.id } label: { matchRow(m) }.buttonStyle(PressStyle())
-                        if m.id != finished.prefix(10).last?.id { Divider().padding(.leading, 72) }
-                    }
-                }
-                .card()
+                matches(finished, active: false, expanded: $allFinished)
             }
-
-            Text(sync.status == .notPaired
-                 ? "Пока вы не соединились с партнёром, партии идут на одном телефоне — передавайте его друг другу."
-                 : "Играйте с разных телефонов: ход партнёра появится у вас сразу. Игры со скрытыми картами и флотом (Морской бой, Дурак, Камень-ножницы-бумага, Виселица) доступны после соединения.")
-                .font(.footnote).foregroundStyle(.secondary)
         }
         .onAppear { appeared = true }
         .navigationTitle("Игры")
         .navigationDestination(item: $openID) { id in MatchView(matchID: id) }
-        .animation(Motion.spring, value: store.data.matches.count)
     }
 
-    private func kindTile(_ k: GameKind, locked: Bool) -> some View {
-        let c = Color(hex: k.hex)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(k.art).font(.system(size: 28)).frame(width: 46, height: 46)
-                    .background(c.opacity(0.16), in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
-                Spacer(minLength: 0)
-                if locked { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
+    private func gameTile(_ kind: GameKind, index: Int) -> some View {
+        let locked = kind.needsPair && sync.partnerOnServer == nil
+        let shown = appeared || !motionActive
+        return Button {
+            guard openID == nil, !kind.needsPair || sync.partnerOnServer != nil else { return }
+            openID = store.newMatch(kind).id
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                VDGameArt(kind: kind)
+                    .frame(maxWidth: .infinity).frame(height: 76)
+                    .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(13), style: .continuous))
+                Text(kind.title)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Pal.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: type.isAccessibilitySize ? 0 : titleSpace, alignment: .topLeading)
+                Group {
+                    if locked { Label("Нужна пара", systemImage: "lock.fill") }
+                    else { Text(kind.blurb) }
+                }
+                .font(.caption).foregroundStyle(Pal.muted)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 4)
-            Text(k.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
-            Text(locked ? "Нужна пара" : k.blurb).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            .multilineTextAlignment(.leading)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .card()
+            .contentShape(Rectangle())
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 118, maxHeight: 118, alignment: .topLeading)
-        .card()
-        .opacity(locked ? 0.5 : 1)
+        .buttonStyle(PressStyle())
+        .disabled(locked)
+        .accessibilityLabel(Text(kind.title))
+        .accessibilityHint(Text(locked ? "Нужно подключить пару" : "Начать новую партию"))
+        .accessibilityIdentifier("games.new.\(kind.rawValue)")
+        .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 10)
+        .animation(motionActive ? Motion.curve(0.26).delay(Double(min(index, 6)) * 0.025) : nil, value: appeared)
     }
 
     private var scoreboard: some View {
         let a = store.wins(.me), b = store.wins(.partner)
-        return HStack(spacing: 0) {
-            side(.me, n: a, leads: a > b)
-            VStack(spacing: 4) {
-                Text("VS").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-                Capsule().fill(Color.primary.opacity(0.12)).frame(width: 2, height: 44)
+        return VStack(spacing: 10) {
+            HStack {
+                Text("Победы").font(.headline).foregroundStyle(Pal.ink)
+                Spacer(minLength: 4)
+                Image(systemName: "trophy").foregroundStyle(Pal.muted).accessibilityHidden(true)
             }
-            side(.partner, n: b, leads: b > a)
-        }
-        .padding(.vertical, 16)
-        .card()
-        .animation(motionActive ? Motion.spring : nil, value: a)
-        .animation(motionActive ? Motion.spring : nil, value: b)
-    }
-
-    private func side(_ w: Who, n: Int, leads: Bool) -> some View {
-        VStack(spacing: 6) {
-            ZStack(alignment: .top) {
-                PlayerAvatar(who: w, size: 50).padding(.top, 10)
-                if leads {
-                    Image(systemName: "crown.fill").font(.system(size: 16)).foregroundStyle(Color(hex: "F5B83D"))
-                        .shadow(color: Color(hex: "F5B83D").opacity(0.6), radius: 4)
-                        .transition(.scale.combined(with: .opacity))
+            VDGameScores(a: a, b: b, avatars: true)
+            if a + b > 0 {
+                GeometryReader { proxy in
+                    let part = proxy.size.width * CGFloat(a) / CGFloat(max(1, a + b))
+                    HStack(spacing: 0) {
+                        store.meColor.frame(width: part)
+                        store.partnerColor
+                    }
+                    .clipShape(Capsule())
                 }
+                .frame(height: 4)
+                .accessibilityHidden(true)
+                .animation(motionActive ? Motion.curve(0.25) : nil, value: a + b)
             }
-            Text("\(n)").font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit()).contentTransition(.numericText())
-            Text("\(store.name(w)) · побед").font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
-        .frame(maxWidth: .infinity)
+        .padding(16).card()
     }
 
-    private func matchRow(_ m: GameMatch) -> some View {
-        let sub: String
-        switch m.state {
-        case .playing:
-            sub = sync.status == .notPaired ? "Ход: \(store.name(m.turn))"
-                : (m.turn == .me ? "Ваш ход" : "Ждём ход: \(store.name(m.turn))")
-        case .won: sub = "Победа: \(store.name(m.winner ?? .me))"
-        case .draw: sub = "Ничья"
+    private func matches(_ rows: [GameMatch], active: Bool, expanded: Binding<Bool>) -> some View {
+        let limit = active ? 2 : 5
+        let visible = Array(rows.prefix(expanded.wrappedValue ? rows.count : limit))
+        let newest = Dictionary(grouping: rows, by: \.kind).compactMapValues { $0.first?.id }
+        return LazyVStack(spacing: 0) {
+            ForEach(visible) { m in
+                matchRow(m, active: active, latest: newest[m.kind] == m.id)
+                if m.id != visible.last?.id { Divider().padding(.horizontal, 12) }
+            }
+            if rows.count > limit {
+                Button(expanded.wrappedValue ? "Свернуть" : "Ещё \(rows.count - limit)") {
+                    expanded.wrappedValue.toggle()
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(Pal.meText)
+            }
         }
-        return row(m.kind.title, m.kind.icon, sub, highlight: m.state == .playing && m.turn == .me && sync.status != .notPaired)
+        .card()
     }
 
-    private func row(_ t: String, _ icon: String, _ sub: String, highlight: Bool = false) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon).font(.title3).frame(width: 44, height: 44)
-                .background(highlight ? store.meColor.opacity(0.25) : Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
-                .background { if highlight { PulseRing(color: store.meColor).padding(2) } }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(t).font(.body.weight(.medium))
-                Text(sub).font(.caption).foregroundStyle(highlight ? store.meColor : .secondary)
+    private func matchRow(_ m: GameMatch, active: Bool, latest: Bool) -> some View {
+        let available = !m.kind.needsPair || sync.partnerOnServer != nil
+        let valid = GameLogic.isValid(m)
+        let badge = valid && available && !local && GameLogic.canAct(m, as: .me)
+        let label = VDGameStatus(m, local: local, me: store.name(.me), partner: store.name(.partner))
+        let subtitle = !valid ? "Нужна другая версия игры" : (available ? label.title : "Нужна пара")
+        let prefix = active ? "games.playing." : "games.finished."
+        let suffix = latest ? "" : "." + m.id.uuidString
+        return Button { openID = m.id } label: {
+            HStack(spacing: 12) {
+                if !type.isAccessibilitySize {
+                    VDGameArt(kind: m.kind).frame(width: 56, height: 40)
+                        .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(10)))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(m.kind.title).font(.body.weight(.medium)).foregroundStyle(Pal.ink)
+                    Text(subtitle).font(.footnote.weight(badge ? .semibold : .regular))
+                        .foregroundStyle(badge ? Pal.meText : Pal.muted)
+                    Text(m.updated.agoText).font(.caption).foregroundStyle(Pal.muted)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Pal.muted)
             }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            .multilineTextAlignment(.leading)
+            .padding(14).contentShape(Rectangle())
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(Text("\(m.kind.title). \(subtitle). \(m.updated.agoText)"))
+        .accessibilityIdentifier(prefix + m.kind.rawValue + suffix)
     }
 }
 
@@ -192,30 +261,34 @@ struct MatchView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var sync: SyncEngine
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var confirmDelete = false
+    @State private var celebration: UUID?
     let matchID: UUID
 
     private var m: GameMatch? { store.match(matchID) }
-    private var hotSeat: Bool { sync.status == .notPaired }
+    private var hotSeat: Bool { !sync.isPaired && sync.status == .notPaired }
+    private func available(_ m: GameMatch) -> Bool { !m.kind.needsPair || sync.partnerOnServer != nil }
 
     var body: some View {
         Group {
             if let m {
-                VStack(spacing: 18) {
-                    header(m)
-                    board(m).padding(.horizontal, 16)
-                    footer(m)
-                    Spacer()
+                if !GameLogic.isValid(m) {
+                    unavailable("Эта версия не может открыть партию", "Сохранение осталось на месте. Проверьте обновления приложения.")
+                } else if !available(m) {
+                    unavailable("Нужна пара", "Подключите второго участника, чтобы вернуться к партии.")
+                } else {
+                    table(m)
                 }
-                .padding(.top, 16)
             } else {
-                EmptyState(icon: "gamecontroller", title: "Партия удалена", text: "")
+                unavailable("Партия удалена", "Вернитесь к списку игр.")
             }
         }
         .background(ThemeBackground())
         .overlay {
-            if let m, m.state == .won, let w = m.winner {
-                ConfettiBurst(colors: [store.color(w), Color(hex: "F5B83D"), Color(hex: "FF9AA8"), Color(hex: "8EC5FF"), Color(hex: "B7A6FF")])
-                    .id(m.id.uuidString + "win")
+            if let m, m.state == .won, celebration == m.id, let winner = m.winner {
+                ConfettiBurst(colors: [store.color(winner), store.partnerColor, Pal.meText, Pal.partnerText])
+                    .id(m.id)
             }
         }
         .navigationTitle(m?.kind.title ?? "Игра")
@@ -224,67 +297,95 @@ struct MatchView: View {
             if m != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Удалить партию", role: .destructive) { store.deleteMatch(matchID); dismiss() }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                        Button("Удалить партию", role: .destructive) { confirmDelete = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Действия с партией")
+                    .confirmationDialog("Удалить партию?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button("Удалить", role: .destructive) { store.deleteMatch(matchID); dismiss() }
+                        Button("Отмена", role: .cancel) {}
+                    }
                 }
             }
         }
         .onChange(of: m?.moves) { _, _ in
             if let m, m.state == .playing, m.turn == .me, !hotSeat { store.tap() }
         }
-        .onChange(of: m?.state) { _, st in
-            if st == .won { store.tap() }
+        .onChange(of: m?.state) { previous, current in
+            if previous == .playing && current == .won {
+                if motionActive { celebration = matchID }
+                store.tap()
+            }
         }
     }
 
-    private func playingText(_ m: GameMatch) -> String {
-        switch m.kind {
-        case .rps: return "Раунд \(m.extra?.last ?? 1)"
-        case .battleship where !Battleship.bothReady(m): return "Расстановка флота"
-        case .hangman where m.word == nil: return m.starter == .me ? "Загадайте слово" : "\(store.name(m.starter)) загадывает слово"
-        case .hangman: return m.starter == .me ? "\(store.name(.partner)) угадывает" : "Угадывайте слово"
-        case .durak:
-            if m.turn == .me { return m.starter == .me ? "Ваша атака" : "Ваша защита" }
-            return "Ход: \(store.name(m.turn))"
-        default:
-            return hotSeat ? "Ход: \(store.name(m.turn))" : (m.turn == .me ? "Ваш ход" : "Ход: \(store.name(m.turn))")
+    private func unavailable(_ title: String, _ detail: String) -> some View {
+        ScrollView {
+            EmptyState(icon: "gamecontroller", title: title, text: detail).padding(20)
+        }
+    }
+
+    private func table(_ m: GameMatch) -> some View {
+        GeometryReader { proxy in
+            let wide = proxy.size.width >= 780 && !type.isAccessibilitySize
+            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(spacing: 16))
+            ScrollView {
+                layout {
+                    VStack(spacing: 14) {
+                        header(m)
+                        if wide { footer(m) }
+                    }
+                    .frame(maxWidth: wide ? 238 : 540)
+                    VStack(spacing: 16) {
+                        board(m)
+                        if !wide { footer(m) }
+                    }
+                    .frame(maxWidth: 540)
+                }
+                .padding(.horizontal, proxy.size.width < 350 ? 6 : 14)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 
     private func header(_ m: GameMatch) -> some View {
-        let text: String
-        var who: Who? = m.turn
-        switch m.state {
-        case .playing: text = playingText(m)
-        case .won: text = "Победил(а) \(store.name(m.winner ?? .me))"; who = m.winner
-        case .draw: text = "Ничья"; who = nil
-        }
-        return TurnBanner(turn: m.state == .playing ? who : nil, text: text)
-            .padding(.horizontal, 16)
+        let status = VDGameStatus(m, local: hotSeat, me: store.name(.me), partner: store.name(.partner))
+        return TurnBanner(turn: status.spotlight, text: status.title, kind: m.kind, starter: m.starter)
     }
 
-    private func footer(_ m: GameMatch) -> some View {
-        Group {
-            if m.state != .playing {
-                Button {
-                    let n = store.newMatch(m.kind, starter: GameLogic.other(m.starter))
-                    _ = n
-                    dismiss()
-                } label: { Text("Реванш").bigButton() }
-                    .padding(.horizontal, 16)
-            } else if !hotSeat && m.turn != .me && m.kind != .rps && !(m.kind == .battleship && !Battleship.bothReady(m)) && !(m.kind == .hangman && m.word == nil) {
-                HStack(spacing: 8) { Text("Ждём ход партнёра").font(.footnote).foregroundStyle(.secondary).shimmer(); TypingDots() }
+    @ViewBuilder private func footer(_ m: GameMatch) -> some View {
+        if m.state != .playing {
+            Button {
+                guard available(m) else { return }
+                store.newMatch(m.kind, starter: GameLogic.other(m.starter))
+                dismiss()
+            } label: { Text("Реванш").bigButton() }
+            .accessibilityIdentifier("games.rematch")
+        } else if !hotSeat && sync.status == .offline {
+            Label("Нет связи. Ходы сохраняются на устройстве.", systemImage: "wifi.slash")
+                .font(.footnote).foregroundStyle(Pal.muted)
+        } else if !hotSeat && sync.partnerOnServer == nil {
+            Text("Ждём подключения партнёра").font(.footnote).foregroundStyle(Pal.muted)
+        } else if !hotSeat && !canTap(m) && ![GameKind.battleship, .rps, .hangman, .durak].contains(m.kind) {
+            HStack(spacing: 8) {
+                Text("Ждём ход партнёра").font(.footnote).foregroundStyle(Pal.muted)
+                TypingDots()
             }
         }
     }
 
     private func canTap(_ m: GameMatch) -> Bool {
-        m.state == .playing && (hotSeat || m.turn == .me)
+        available(m) && GameLogic.canAct(m, as: hotSeat ? m.turn : .me)
     }
 
     private func tryMove(_ m: GameMatch, _ index: Int) {
         guard canTap(m) else { return }
-        withAnimation(motionActive ? Motion.spring : nil) { store.move(m.id, index, by: m.turn) }
+        withAnimation(motionActive ? Motion.spring : nil) {
+            store.move(m.id, index, by: hotSeat ? m.turn : .me, expectedMoves: m.moves)
+        }
     }
 
     @ViewBuilder
@@ -305,20 +406,35 @@ struct MatchView: View {
     }
 
     private func tttBoard(_ m: GameMatch, _ win: Set<Int>) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+        let enabled = canTap(m)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+        return LazyVGrid(columns: columns, spacing: 8) {
             ForEach(0..<9, id: \.self) { i in
-                let p = m.board[i]
+                let piece = m.board[i]
+                let isX = piece == GameLogic.piece(m.starter)
+                let ink = piece == 1 ? Pal.meText : Pal.partnerText
+                let fill = piece == 1 ? Pal.meWash : Pal.partnerWash
+                let shape = RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous)
                 Button { tryMove(m, i) } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: Theme.r(18), style: .continuous)
-                            .fill(win.contains(i) ? store.color(m.winner).opacity(0.28) : Pal.card.opacity(0.75))
-                        if p != 0 {
-                            DrawnMark(isX: p == 1, color: store.color(p == 1 ? .me : .partner))
+                        shape.fill(piece == 0 ? Pal.field : fill)
+                        if piece != 0 {
+                            DrawnMark(isX: isX, color: ink)
+                            if win.contains(i) {
+                                shape.strokeBorder(ink, lineWidth: 3)
+                            } else if m.last == i, win.isEmpty {
+                                shape.strokeBorder(ink.opacity(0.55), lineWidth: 1.5)
+                            }
                         }
                     }
                     .aspectRatio(1, contentMode: .fit)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
+                .disabled(!enabled || piece != 0)
+                .accessibilityLabel(Text("Строка \(i / 3 + 1), столбец \(i % 3 + 1)"))
+                .accessibilityValue(Text(piece == 0 ? "Пусто" : (isX ? "Крестик" : "Нолик")))
+                .accessibilityIdentifier("games.ttt.\(i)")
             }
         }
         .boardPanel()
@@ -326,57 +442,82 @@ struct MatchView: View {
     }
 
     private func fourBoard(_ m: GameMatch, _ win: Set<Int>) -> some View {
-        let valid = Set(GameLogic.validMoves(.four, m.board, m.turn))
-        return HStack(spacing: 5) {
-            ForEach(0..<7, id: \.self) { c in
-                Button { tryMove(m, c) } label: {
-                    VStack(spacing: 5) {
-                        ForEach(0..<6, id: \.self) { r in
-                            let i = r * 7 + c
-                            DropDisc(owner: m.board[i], row: r, win: win.contains(i))
+        let valid = canTap(m) ? Set(GameLogic.validMoves(.four, m.board, m.turn)) : Set<Int>()
+        return VStack(spacing: 10) {
+            HStack(spacing: 0) {
+                ForEach(0..<7, id: \.self) { column in
+                    let allowed = valid.contains(column)
+                    Button { tryMove(m, column) } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: allowed ? "arrow.down" : "minus")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(allowed ? Pal.meText : Pal.muted)
+                                .frame(height: 26)
+                            ForEach(0..<6, id: \.self) { row in
+                                let i = row * 7 + column
+                                DropDisc(owner: m.board[i], row: row, win: win.contains(i))
+                            }
                         }
+                        .padding(.horizontal, 2).padding(.bottom, 8)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                     }
-                    .padding(4)
-                    .background(Pal.card.opacity(valid.contains(c) && canTap(m) ? 1 : 0.7), in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
+                    .buttonStyle(PressStyle())
+                    .disabled(!allowed)
+                    .accessibilityLabel(Text("Столбец \(column + 1)"))
+                    .accessibilityValue(Text(columnValue(m, column)))
+                    .accessibilityIdentifier("games.four.\(column)")
                 }
-                .buttonStyle(PressStyle())
+            }
+            .clipped().card()
+            if !valid.isEmpty {
+                Text("Нажмите на столбец, чтобы опустить фишку.")
+                    .font(.footnote).foregroundStyle(Pal.muted)
             }
         }
-        .boardPanel()
-        .frame(maxWidth: 460)
+        .frame(maxWidth: 480)
+    }
+
+    private func columnValue(_ m: GameMatch, _ column: Int) -> String {
+        let names = (0..<6).reversed().compactMap { row -> String? in
+            guard let who = GameLogic.owner(m.board[row * 7 + column]) else { return nil }
+            return store.name(who)
+        }
+        return names.isEmpty ? "Пусто" : "Снизу вверх: " + names.joined(separator: ", ")
     }
 
     private func reversiBoard(_ m: GameMatch) -> some View {
-        let valid = Set(GameLogic.validMoves(.reversi, m.board, m.turn))
-        return VStack(spacing: 2) {
-            ForEach(0..<8, id: \.self) { r in
-                HStack(spacing: 2) {
-                    ForEach(0..<8, id: \.self) { c in
-                        let i = r * 8 + c
-                        let p = m.board[i]
-                        Button { tryMove(m, i) } label: {
-                            ZStack {
-                                Rectangle().fill(Color(hex: (r + c) % 2 == 0 ? "2F7D5B" : "2A7253"))
-                                FlipDisc(owner: p, isLast: m.last == i)
-                                if p == 0, valid.contains(i), canTap(m) {
-                                    Circle().fill(.white.opacity(0.35)).frame(width: 8, height: 8)
-                                }
-                            }
-                            .aspectRatio(1, contentMode: .fit)
+        let moves = canTap(m) ? GameLogic.validMoves(.reversi, m.board, m.turn) : []
+        let valid = Set(moves)
+        return VStack(spacing: 12) {
+            VDGameScores(a: m.board.filter { $0 == 1 }.count, b: m.board.filter { $0 == 2 }.count)
+            VDGridBoard(count: 8) { i in
+                let owner = m.board[i]
+                let allowed = valid.contains(i)
+                let value = GameLogic.owner(owner).map { store.name($0) } ?? (allowed ? "Можно поставить" : "Пусто")
+                Button { tryMove(m, i) } label: {
+                    ZStack {
+                        Rectangle().fill(Color(hex: (i / 8 + i % 8).isMultiple(of: 2) ? "195D51" : "216C5D"))
+                        Rectangle().strokeBorder(.black.opacity(0.2), lineWidth: 0.5)
+                        FlipDisc(owner: owner, isLast: m.last == i)
+                        if allowed {
+                            Circle().strokeBorder(.white.opacity(0.96), lineWidth: 2)
+                                .frame(width: 14, height: 14)
+                            Circle().fill(.white).frame(width: 4, height: 4)
                         }
-                        .buttonStyle(PressStyle())
                     }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(PressStyle())
+                .disabled(!allowed)
+                .accessibilityLabel(Text(VDGameCoordinate.text(i, count: 8)))
+                .accessibilityValue(Text(value))
+                .accessibilityIdentifier("games.reversi.\(i)")
             }
-            HStack {
-                Label("\(m.board.filter { $0 == 1 }.count)", systemImage: "circle.fill").foregroundStyle(store.meColor)
-                Spacer()
-                Label("\(m.board.filter { $0 == 2 }.count)", systemImage: "circle.fill").foregroundStyle(store.partnerColor)
+            if !moves.isEmpty {
+                VDMovePicker(title: "Выбрать клетку", moves: moves, count: 8) { tryMove(m, $0) }
             }
-            .font(.subheadline.weight(.semibold)).padding(.top, 8)
         }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous))
-        .boardPanel()
-        .frame(maxWidth: 460)
+        .frame(maxWidth: 480)
     }
 }

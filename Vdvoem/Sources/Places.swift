@@ -9,11 +9,16 @@ struct PlacesView: View {
     @State private var selected: MapPin?
 
     var body: some View {
-        let photoPins = store.data.pins.isEmpty ? Set<UUID>() : VDPhotoIndex.pinIDs(in: store.data.photos)
+        let pins = store.data.pins.filter { CLLocationCoordinate2DIsValid(.init(latitude: $0.lat, longitude: $0.lon)) }
+        let locations = store.data.places.filter {
+            ($0.who != .me || store.p.shareLocation || Demo.screen != nil)
+                && CLLocationCoordinate2DIsValid(.init(latitude: $0.lat, longitude: $0.lon))
+        }
+        let photoPins = pins.isEmpty ? Set<UUID>() : VDPhotoIndex.pinIDs(in: store.data.photos)
         ZStack(alignment: .bottom) {
             MapReader { proxy in
                 Map(initialPosition: .automatic) {
-                    ForEach(store.data.pins) { pin in
+                    ForEach(pins) { pin in
                         Annotation(pin.title, coordinate: CLLocationCoordinate2D(latitude: pin.lat, longitude: pin.lon)) {
                             Button { selected = pin; store.tap() } label: {
                                 pinView(pin, hasPhoto: photoPins.contains(pin.id))
@@ -22,7 +27,7 @@ struct PlacesView: View {
                             .accessibilityLabel(Text(pin.title))
                         }
                     }
-                    ForEach(store.data.places) { pt in
+                    ForEach(locations) { pt in
                         Annotation(store.name(pt.who), coordinate: CLLocationCoordinate2D(latitude: pt.lat, longitude: pt.lon)) {
                             ZStack {
                                 Circle().fill(store.color(pt.who).opacity(0.25)).frame(width: 36, height: 36)
@@ -37,7 +42,7 @@ struct PlacesView: View {
                 }
                 .mapControls { MapCompass(); MapUserLocationButton() }
                 .onTapGesture { point in
-                    if let c = proxy.convert(point, from: .local) {
+                    if let c = proxy.convert(point, from: .local), CLLocationCoordinate2DIsValid(c) {
                         withAnimation { draft = DraftPoint(coord: c) }
                         store.tap()
                     }
@@ -50,7 +55,7 @@ struct PlacesView: View {
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .glassCapsule()
                 }
-                if store.data.pins.isEmpty && draft == nil {
+                if pins.isEmpty && draft == nil {
                     Text("Нажмите на карту, чтобы поставить общую метку")
                         .font(.footnote).padding(.horizontal, 14).padding(.vertical, 9)
                         .glassCapsule()
@@ -72,7 +77,7 @@ struct PlacesView: View {
     private func pinView(_ pin: MapPin, hasPhoto: Bool) -> some View {
         ZStack(alignment: .topTrailing) {
             Text(pin.emoji).font(.system(size: 22))
-                .frame(width: 42, height: 42)
+                .frame(width: 44, height: 44)
                 .background(store.color(pin.who), in: Circle())
                 .overlay(Circle().stroke(.white, lineWidth: 2.5))
                 .shadow(radius: 3, y: 2)

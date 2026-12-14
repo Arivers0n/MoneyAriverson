@@ -176,9 +176,9 @@ final class WidgetBridge {
             s.poll = WPoll(question: p.question, options: p.options.map { WOpt(text: $0.text, votes: $0.voters.count, mine: $0.voters.contains(.me)) })
         } else { s.poll = nil }
 
-        s.winsMe = store.data.matches.filter { $0.winner == .me }.count
-        s.winsPartner = store.data.matches.filter { $0.winner == .partner }.count
-        s.myTurns = store.data.matches.filter { $0.state == .playing && $0.turn == .me }.count
+        s.winsMe = store.data.matches.filter { $0.winner == .me && GameLogic.isValid($0) }.count
+        s.winsPartner = store.data.matches.filter { $0.winner == .partner && GameLogic.isValid($0) }.count
+        s.myTurns = store.data.matches.filter { GameLogic.canAct($0, as: .me) }.count
 
         if let pet = store.data.pets.first {
             s.petName = pet.name

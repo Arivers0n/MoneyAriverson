@@ -220,40 +220,77 @@ struct CardTile: View {
 
 struct CardShowView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     let card: SecureCard
-    @State private var oldBrightness: CGFloat = 0.5
+    @State private var oldBrightness: CGFloat?
 
     var body: some View {
-        let c = Color(hex: card.hex)
-        ZStack {
-            LinearGradient(colors: [c, c.opacity(0.7)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            VStack(spacing: 22) {
-                HStack {
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 32)).foregroundStyle(.white.opacity(0.9))
+        Group {
+            if phase == .active {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        Button { dismiss() } label: {
+                            Label("Готово", systemImage: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(PressStyle())
+                        Text(card.name)
+                            .font(.largeTitle.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(spacing: 14) {
+                            BarcodeView(text: card.number, kind: card.symbology)
+                                .frame(height: card.symbology == "qr" || card.symbology == "aztec" ? 244 : 128)
+                                .accessibilityHidden(true)
+                            Text(card.number)
+                                .font(.title3.monospaced())
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityLabel("Номер карты: \(card.number)")
+                        }
+                        .foregroundStyle(Color.black)
+                        .padding(22).frame(maxWidth: .infinity)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: Theme.r(22)))
+                        if !card.note.isEmpty {
+                            Text(card.note).font(.footnote).foregroundStyle(Pal.muted)
+                        }
+                        if oldBrightness != nil {
+                            Text("Яркость экрана увеличена").font(.caption).foregroundStyle(Pal.muted)
+                        }
                     }
+                    .foregroundStyle(Pal.ink)
+                    .padding(20)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
                 }
-                Spacer()
-                Text(card.name).font(.largeTitle.weight(.semibold)).foregroundStyle(.white)
-                VStack(spacing: 14) {
-                    BarcodeView(text: card.number, kind: card.symbology)
-                        .frame(maxHeight: card.symbology == "qr" || card.symbology == "aztec" ? 260 : 130)
-                    Text(card.number).font(.title3.monospaced()).foregroundStyle(.black)
-                }
-                .padding(24).frame(maxWidth: .infinity)
-                .background(.white, in: RoundedRectangle(cornerRadius: Theme.r(28), style: .continuous))
-                if !card.note.isEmpty { Text(card.note).font(.footnote).foregroundStyle(.white.opacity(0.9)) }
-                Text("Яркость экрана увеличена").font(.caption).foregroundStyle(.white.opacity(0.7))
-                Spacer()
+                .accessibilityIdentifier("cards.show")
+            } else {
+                Label("Карта скрыта", systemImage: "lock")
+                    .accessibilityIdentifier("cards.masked")
             }
-            .padding(20)
         }
-        .onAppear {
-            oldBrightness = UIScreen.main.brightness
-            UIScreen.main.brightness = 1
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Pal.bg.ignoresSafeArea())
+        .onAppear { if phase == .active { raiseBrightness() } }
+        .onChange(of: phase) { _, value in
+            if value == .active { raiseBrightness() }
+            else { restoreBrightness() }
+            if value == .background { dismiss() }
         }
-        .onDisappear { UIScreen.main.brightness = oldBrightness }
+        .onDisappear { restoreBrightness() }
+    }
+
+    private func raiseBrightness() {
+        guard Demo.screen == nil, oldBrightness == nil else { return }
+        oldBrightness = UIScreen.main.brightness
+        UIScreen.main.brightness = 1
+    }
+
+    private func restoreBrightness() {
+        guard let oldBrightness else { return }
+        self.oldBrightness = nil
+        // Honor changes the person made manually while the card was open.
+        if UIScreen.main.brightness >= 0.999 { UIScreen.main.brightness = oldBrightness }
     }
 }
 

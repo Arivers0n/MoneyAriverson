@@ -132,16 +132,20 @@ extension Store {
     func place(of w: Who) -> PlacePoint? { data.places.first { $0.who == w } }
 
     func distanceKm() -> Double? {
-        guard let a = place(of: .me), let b = place(of: .partner) else { return nil }
+        guard (p.shareLocation || Demo.screen != nil),
+              let a = place(of: .me), let b = place(of: .partner),
+              CLLocationCoordinate2DIsValid(.init(latitude: a.lat, longitude: a.lon)),
+              CLLocationCoordinate2DIsValid(.init(latitude: b.lat, longitude: b.lon)) else { return nil }
         let x = CLLocation(latitude: a.lat, longitude: a.lon)
         let y = CLLocation(latitude: b.lat, longitude: b.lon)
-        return x.distance(from: y) / 1000
+        let kilometers = x.distance(from: y) / 1000
+        return kilometers.isFinite && kilometers >= 0 ? kilometers : nil
     }
 
     // MARK: Игры
 
     func wins(_ w: Who) -> Int {
-        data.matches.filter { $0.state == .won && $0.winner == w }.count
+        data.matches.filter { $0.state == .won && $0.winner == w && GameLogic.isValid($0) }.count
     }
 }
 

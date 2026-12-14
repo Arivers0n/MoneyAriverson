@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - Фотолента
 
 struct MemoriesView: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @State private var composing = false
     @State private var opened: PhotoItem?
@@ -25,7 +26,7 @@ struct MemoriesView: View {
             }
         }
         .navigationTitle("Воспоминания")
-        .animation(Motion.spring, value: store.data.photos.count)
+        .animation(motionActive ? Motion.spring : nil, value: store.data.photos.count)
         .pairToolbar(scope: false) { composing = true }
         .sheet(isPresented: $composing) { PhotoComposer().environmentObject(store).environmentObject(store.sync) }
         .fullScreenCover(item: $opened) { p in PhotoViewer(photo: p).environmentObject(store) }
@@ -47,7 +48,7 @@ struct MemoriesView: View {
                 .padding(.horizontal, 10)
                 .doubleTapHeart {
                     if store.data.reactions.first(where: { $0.photo == p.id && $0.who == .me })?.emoji != "❤️" {
-                        withAnimation(Motion.spring) { store.react(p.id, emoji: "❤️") }
+                        withAnimation(motionActive ? Motion.spring : nil) { store.react(p.id, emoji: "❤️") }
                     }
                 }
                 .onTapGesture { opened = p }
@@ -60,13 +61,14 @@ struct MemoriesView: View {
         .card()
         .contextMenu {
             if p.who == .me {
-                Button("Удалить", role: .destructive) { withAnimation { store.deletePhoto(p) } }
+                Button("Удалить", role: .destructive) { withAnimation(motionActive ? Motion.curve(0.22) : nil) { store.deletePhoto(p) } }
             }
         }
     }
 }
 
 struct ReactionBar: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     let photo: PhotoItem
     let reactions: VDPhotoIndex.Reactions
@@ -102,13 +104,13 @@ struct ReactionBar: View {
             ForEach(emojis, id: \.self) { e in
                 let selected = reactions.mine == e
                 Button {
-                    withAnimation(Motion.spring) { store.react(photo.id, emoji: e) }
+                    withAnimation(motionActive ? Motion.spring : nil) { store.react(photo.id, emoji: e) }
                     store.sfx(.pop)
                 } label: {
                     Text(e).font(.system(size: 20))
                         .frame(width: 38, height: 34)
                         .background(selected ? store.meColor.opacity(0.25) : Pal.field.opacity(0.6), in: Capsule())
-                        .scaleEffect(selected ? 1.12 : 1)
+                        .scaleEffect(selected && motionActive ? 1.12 : 1)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -122,6 +124,7 @@ struct ReactionBar: View {
 }
 
 struct PhotoViewer: View {
+    @VDMotionActive private var motionActive
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     let photo: PhotoItem
@@ -135,8 +138,18 @@ struct PhotoViewer: View {
                 .scaleEffect(scale)
                 .gesture(MagnificationGesture()
                     .onChanged { scale = max(1, min(4, lastScale * $0)) }
-                    .onEnded { _ in lastScale = scale; if scale < 1.05 { withAnimation { scale = 1; lastScale = 1 } } })
-                .onTapGesture(count: 2) { withAnimation { scale = scale > 1 ? 1 : 2.5; lastScale = scale } }
+                    .onEnded { _ in
+                        lastScale = scale
+                        if scale < 1.05 {
+                            withAnimation(motionActive ? Motion.curve(0.16) : nil) { scale = 1; lastScale = 1 }
+                        }
+                    })
+                .onTapGesture(count: 2) {
+                    withAnimation(motionActive ? Motion.curve(0.24) : nil) {
+                        scale = scale > 1 ? 1 : 2.5
+                        lastScale = scale
+                    }
+                }
             Button { dismiss() } label: {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 32)).symbolRenderingMode(.hierarchical)
                     .foregroundStyle(.white).padding(16)

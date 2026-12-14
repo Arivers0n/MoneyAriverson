@@ -282,6 +282,17 @@ struct GameMatch: Identifiable, Codable, Hashable {
     var table: [Int]? = nil
     var word: String? = nil
     var guesses: String? = nil
+    // Есть только у новых партий в шашки; старые сохранения открываются без истории.
+    var draughts: DraughtsHistory? = nil
+    // Пишется с атакой: старая версия не умеет нажимать «Отдать карты».
+    var offersPickupThrows: Bool? = nil
+
+    struct DraughtsHistory: Codable, Hashable {
+        var captured: [Int] = []             // преграды до конца серии взятий
+        var positions: [String] = []         // после последнего необратимого хода
+        var unchanged = 0                    // полуходов без изменения состава фигур
+        var smallEndgame = 0                 // полуходов в короткой ничейной концовке
+    }
 }
 
 // MARK: - Сигналы, питомец, батарея
