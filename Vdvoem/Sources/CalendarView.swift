@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CalendarView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo: .body) private var numberWidth: CGFloat = 28
     @ScaledMetric(relativeTo: .caption) private var weekdayWidth: CGFloat = 25
     @State private var month = Date()
@@ -33,6 +34,20 @@ struct CalendarView: View {
         store.tap()
     }
 
+    private var entryLayout: AnyLayout {
+        type.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+    }
+
+    private var monthTitle: some View {
+        Text(sentenceCase(month.formatted(Date.FormatStyle().locale(ruLocale).month(.wide).year())))
+            .font(.headline).multilineTextAlignment(.center)
+            .foregroundStyle(Pal.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     var body: some View {
         let cells = days()
         let eventItems = store.data.events
@@ -48,6 +63,8 @@ struct CalendarView: View {
         )
         Screen {
             VStack(spacing: 10) {
+                // A long month should never have to fit between two fixed tap targets at AX sizes.
+                if type >= .xxLarge { monthTitle }
                 HStack {
                     Button { shift(-1) } label: {
                         Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
@@ -55,12 +72,10 @@ struct CalendarView: View {
                     .foregroundStyle(.primary).accessibilityLabel("Предыдущий месяц")
                     .accessibilityIdentifier("calendar.previous")
                     Spacer()
-                    Text(sentenceCase(month.formatted(Date.FormatStyle().locale(ruLocale).month(.wide).year())))
-                        .font(.headline).multilineTextAlignment(.center)
-                        .foregroundStyle(Pal.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
+                    if type < .xxLarge {
+                        monthTitle
+                        Spacer()
+                    }
                     Button { shift(1) } label: {
                         Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
                     }
@@ -102,7 +117,7 @@ struct CalendarView: View {
                     .frame(maxWidth: .infinity).padding(20).card()
             }
             ForEach(evs) { e in
-                HStack(spacing: 12) {
+                entryLayout {
                     Text(e.emoji).font(.title2)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(e.title).font(.body.weight(.medium)).foregroundStyle(Pal.ink)
@@ -111,28 +126,32 @@ struct CalendarView: View {
                             .font(.caption).foregroundStyle(Pal.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer()
+                    if !type.isAccessibilitySize { Spacer() }
                     if store.data.events.contains(where: { $0.id == e.id }) {
                         Button(role: .destructive) {
                             guard let i = store.data.events.firstIndex(of: e) else { return }
                             store.data.events.remove(at: i)
                             Notifier.cancel(e.id.uuidString)
                         } label: {
-                            Image(systemName: "trash").foregroundStyle(.primary.opacity(0.82))
+                            Image(systemName: "trash").foregroundStyle(Pal.overdue)
                                 .frame(minWidth: 44, minHeight: 44)
                         }
                         .accessibilityLabel("Удалить событие")
+                        .accessibilityHint(e.title)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14).card()
             }
             ForEach(dueTasks) { t in
-                HStack(spacing: 12) {
-                    Image(systemName: "checklist").foregroundStyle(store.color(t.owner))
+                entryLayout {
+                    Image(systemName: "checklist").foregroundStyle(Pal.ink2)
                     Text(t.title).font(.body.weight(.medium))
-                    Spacer()
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !type.isAccessibilitySize { Spacer() }
                     Chip(text: "задача", color: store.color(t.owner))
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14).card()
             }
         }
@@ -146,7 +165,7 @@ struct CalendarView: View {
             HStack(spacing: 1) {
                 ForEach(weekdays, id: \.self) {
                     Text($0).font(.caption.weight(.semibold)).foregroundStyle(Pal.ink2)
-                        .frame(maxWidth: .infinity).accessibilityHidden(true)
+                        .fixedSize().frame(maxWidth: .infinity).accessibilityHidden(true)
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: dayWidth), spacing: 1), count: 7), spacing: 6) {
@@ -168,7 +187,7 @@ struct CalendarView: View {
             VStack(spacing: 3) {
                 Text("\(cal.component(.day, from: d))")
                     .font(.body.weight(isToday ? .semibold : .regular))
-                    .monospacedDigit()
+                    .monospacedDigit().fixedSize()
                     .foregroundStyle(isSel ? Pal.card : Pal.ink)
                 HStack(spacing: 3) {
                     if has { Circle().fill(isSel ? Pal.card : Pal.partnerText).frame(width: 5, height: 5) }

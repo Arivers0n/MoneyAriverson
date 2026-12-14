@@ -2,7 +2,13 @@ import SwiftUI
 
 // MARK: - Настроение: стеклянная банка и общая лента
 
-func moodOf(_ i: Int) -> JarMood { jarMoods[min(max(i, 0), jarMoods.count - 1)] }
+func moodOf(_ i: Int) -> JarMood {
+    // Только представление: неизвестный код нельзя выдавать за «Отлично» или «Устал(а)».
+    guard jarMoods.indices.contains(i) else {
+        return JarMood(id: i, title: "Без оценки", emoji: "", hex: "89939D")
+    }
+    return jarMoods[i]
+}
 
 struct JarView: View {
     @EnvironmentObject private var store: Store
@@ -63,10 +69,18 @@ struct JarView: View {
             todayBalls = Array((grouped[today] ?? []).reversed())
         }
 
-        func last(_ who: Who) -> JarBall? { todayBalls.last { $0.who == who } }
+        func last(_ who: Who) -> JarBall? {
+            // В сводке, как и в «Сегодня», показываем последнюю известную оценку.
+            // Для дня только с неизвестными кодами оставляем подпись «Без оценки».
+            todayBalls.last { $0.who == who && jarMoods.indices.contains($0.mood) }
+                ?? todayBalls.last { $0.who == who }
+        }
 
         var sameWave: Bool {
-            guard let a = last(.me), let b = last(.partner), jarMoods.indices.contains(a.mood) else { return false }
+            // Не делаем вывод о совпадении, если свежая запись не распознана.
+            guard let a = todayBalls.last(where: { $0.who == .me }),
+                  let b = todayBalls.last(where: { $0.who == .partner }),
+                  jarMoods.indices.contains(a.mood) else { return false }
             return a.mood == b.mood
         }
 

@@ -362,7 +362,7 @@ struct AppearanceView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 145 : 88), spacing: 10)], spacing: 10) {
                         ForEach(colorPairs) { p in pairTile(p) }
                     }
-                    HStack(spacing: 14) {
+                    pairPickerLayout {
                         ColorPicker(store.name(.me), selection: Binding(
                             get: { Color(hex: store.p.myHex) }, set: { store.data.profile.myHex = $0.hex }), supportsOpacity: false)
                         ColorPicker(store.name(.partner), selection: Binding(
@@ -432,6 +432,8 @@ struct AppearanceView: View {
                         }
                         Slider(value: Binding(get: { Double(store.radius) }, set: { store.setRadius($0) }), in: 0...30, step: 1,
                                onEditingChanged: { editing in if !editing { store.commitRadius() } })
+                            .accessibilityLabel("Скругление")
+                            .accessibilityValue("\(Int(store.radius)) пт")
                     }
                     Toggle("Вибро-отклик", isOn: $store.data.profile.haptics)
                     Toggle("Звуки приложения", isOn: $store.data.profile.sound)
@@ -477,6 +479,12 @@ struct AppearanceView: View {
         }
     }
 
+    private var pairPickerLayout: AnyLayout {
+        type >= .xLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
+    }
+
     private func glassTile(_ k: Int) -> some View {
         let on = store.p.glassMode == k
         let titles = ["Прозрачное", "Матовое", "Цветное"]
@@ -498,7 +506,8 @@ struct AppearanceView: View {
                 .frame(height: 74)
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(on ? Color.primary : Color.primary.opacity(0.1), lineWidth: on ? 2 : 1))
-                Text(titles[k]).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(.primary)
+                Text(titles[k]).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(Pal.ink)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
         }
@@ -540,12 +549,15 @@ struct AppearanceView: View {
                     VStack(spacing: 6) {
                         Image(systemName: it.1).font(.title3)
                         Text(it.0).font(.caption.weight(.medium))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     }
-                    .foregroundStyle(on ? store.meColor.onAccent : .primary)
+                    .foregroundStyle(on ? store.meColor.onAccent : Pal.ink)
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
                     .background(on ? AnyShapeStyle(store.meColor) : AnyShapeStyle(Pal.field), in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
                 }
                 .buttonStyle(PressStyle())
+                .accessibilityLabel(it.0)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
@@ -645,7 +657,8 @@ struct AppearanceView: View {
                 .frame(width: 58, height: 58)
                 .overlay(Circle().stroke(Color.primary.opacity(0.1), lineWidth: 1))
                 .overlay(Circle().strokeBorder(Color.primary, lineWidth: on ? 2 : 0).padding(-4))
-                Text(t.title).font(.caption2.weight(on ? .semibold : .regular)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                Text(t.title).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(Pal.ink)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
         }
@@ -666,7 +679,8 @@ struct AppearanceView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous)
                         .stroke(on ? store.meColor : Color.primary.opacity(0.1), lineWidth: on ? 2.5 : 1))
-                Text(w.title).font(.caption2.weight(on ? .semibold : .regular)).foregroundStyle(.primary)
+                Text(w.title).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(Pal.ink)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .buttonStyle(PressStyle())
@@ -736,43 +750,55 @@ struct AppearanceView: View {
 /// Мини-экран: показывает, как выглядят выбранные тема, цвета, карточки и пузыри.
 struct LivePreview: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         let bubble: CGFloat = store.p.bubbleStyle == 1 ? 12 : (store.p.bubbleStyle == 2 ? 5 : 18)
-        ZStack {
-            WallpaperView(id: store.p.wallpaper)
-            VStack(spacing: 10) {
-                HStack(spacing: 12) {
-                    Image(systemName: "frying.pan.fill").font(.title3).foregroundStyle(Color(hex: "E8590C"))
-                        .frame(width: 42, height: 42).background(Color(hex: "E8590C").opacity(0.14), in: Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Готовлю").font(.headline)
-                        Text("\(store.name(.partner)) · 10 мин назад").font(.caption).foregroundStyle(Pal.muted)
-                    }
-                    Spacer()
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "frying.pan.fill").font(.title3).foregroundStyle(Pal.warning)
+                    .padding(8).frame(minWidth: 42, minHeight: 42).background(Color(hex: "E8590C").opacity(0.10), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Готовлю").font(.headline)
+                    Text("\(store.name(.partner)) · 10 мин назад").font(.caption).foregroundStyle(Pal.muted)
                 }
-                .padding(12)
-                .background(Pal.card, in: RoundedRectangle(cornerRadius: store.radius, style: .continuous))
-                HStack {
-                    Text("Что на ужин?").font(.subheadline).padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(store.partnerColor, in: RoundedRectangle(cornerRadius: bubble, style: .continuous)).foregroundStyle(store.partnerColor.onAccent)
-                    Spacer()
-                }
-                HStack {
-                    Spacer()
-                    Text("Паста, скоро буду").font(.subheadline).padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(store.meColor, in: RoundedRectangle(cornerRadius: bubble, style: .continuous)).foregroundStyle(store.meColor.onAccent)
-                }
-                HStack(spacing: 8) {
-                    Label("Чат", systemImage: "bubble.left.fill").font(.caption.weight(.medium)).foregroundStyle(store.meColor.onAccent)
-                        .padding(.horizontal, 12).frame(height: 36).background(store.meColor, in: Capsule())
-                    ForEach(["heart", "photo", "map"], id: \.self) { Image(systemName: $0).foregroundStyle(Pal.muted).frame(maxWidth: .infinity) }
-                }
-                .padding(5).background(Pal.card, in: Capsule())
+                Spacer()
             }
-            .padding(14)
+            .padding(12)
+            .background(Pal.card, in: RoundedRectangle(cornerRadius: store.radius, style: .continuous))
+            HStack {
+                Text("Что на ужин?").font(.body).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Pal.card, in: RoundedRectangle(cornerRadius: bubble, style: .continuous)).foregroundStyle(Pal.ink)
+                Spacer()
+            }
+            HStack {
+                Spacer()
+                Text("Паста, скоро буду").font(.body).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(store.meColor, in: RoundedRectangle(cornerRadius: bubble, style: .continuous)).foregroundStyle(store.meColor.onAccent)
+            }
+            let tabs = type.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            tabs {
+                Label("Чат", systemImage: "bubble.left.fill")
+                    .font(.caption.weight(.medium)).foregroundStyle(store.meColor.onAccent)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .frame(minHeight: 36).background(store.meColor, in: Capsule())
+                HStack(spacing: 8) {
+                    ForEach(["heart", "photo", "map"], id: \.self) {
+                        Image(systemName: $0).foregroundStyle(Pal.muted).frame(maxWidth: .infinity)
+                    }
+                }
+                .font(.callout)
+            }
+            .padding(8).background(Pal.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .frame(height: 252)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 252)
+        .background { WallpaperView(id: store.p.wallpaper) }
         .clipShape(RoundedRectangle(cornerRadius: Theme.r(28), style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.r(28), style: .continuous).stroke(Color.primary.opacity(0.1), lineWidth: 1))
         .shadow(color: .black.opacity(0.06), radius: 12, y: 6)

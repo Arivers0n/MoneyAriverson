@@ -152,13 +152,6 @@ struct CheckersBoard: View {
                 } else if let who = GameLogic.owner(value) {
                     let color = store.color(who)
                     VDGameToken(owner: value, color: color)
-                        .overlay {
-                            if value >= 3 {
-                                Image(systemName: "crown.fill").font(.system(size: 13))
-                                    .foregroundStyle(color.onAccent)
-                                    .frame(width: 18, height: 18).background(color, in: Circle())
-                            }
-                        }
                         .shadow(color: .black.opacity(0.35), radius: 2, y: 1.5)
                         .padding(4)
                         .overlay {
@@ -169,6 +162,19 @@ struct CheckersBoard: View {
                         }
                         .scaleEffect(motionActive && selected ? 1.06 : 1)
                         .animation(motionActive ? Motion.spring : nil, value: selected)
+                        // Не закрываем точку и кольцо. На внешнем краю
+                        // сдвигаем корону внутрь, за скругление доски.
+                        .overlay(alignment: i % 8 == 7 ? .topLeading : .topTrailing) {
+                            if value >= 3 {
+                                Image(systemName: "crown.fill")
+                                    .resizable().scaledToFit().padding(1.8)
+                                    .foregroundStyle(Color(hex: "482D10"))
+                                    .frame(width: 14, height: 14)
+                                    .background(Color(hex: "FFE182"), in: Circle())
+                                    .overlay(Circle().strokeBorder(Color(hex: "482D10"), lineWidth: 0.75))
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }
                 }
             }
             .contentShape(Rectangle())

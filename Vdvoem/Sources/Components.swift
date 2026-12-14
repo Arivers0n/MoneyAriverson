@@ -153,15 +153,21 @@ struct ScopePill: View {
     @EnvironmentObject var store: Store
     var body: some View {
         Button { store.cycleScope() } label: {
-            HStack(spacing: 8) {
-                Text(store.scopeTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
-                HStack(spacing: -7) {
-                    if store.scope != .partner { Circle().fill(store.meColor).frame(width: 16, height: 16) }
-                    if store.scope != .me { Circle().fill(store.partnerColor).frame(width: 16, height: 16) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(store.scopeTitle).font(.subheadline.weight(.semibold))
+                    HStack(spacing: -7) {
+                        if store.scope != .partner { Circle().fill(store.meColor).frame(width: 16, height: 16) }
+                        if store.scope != .me { Circle().fill(store.partnerColor).frame(width: 16, height: 16) }
+                    }
                 }
+                .fixedSize()
+                Image(systemName: store.scope == .we ? "person.2.fill" : (store.scope == .me ? "person.fill" : "person.crop.circle"))
             }
-            .frame(minHeight: 44)
+            .foregroundStyle(Pal.ink)
+            .frame(minWidth: 44, minHeight: 44)
         }
+        .accessibilityShowsLargeContentViewer { Text(store.scopeTitle) }
         .accessibilityIdentifier("pair.scope")
         .accessibilityLabel(store.scopeTitle)
         .accessibilityHint("Переключить между общими, моими и партнёрскими записями")
@@ -192,6 +198,7 @@ struct SectionTitle: View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(text).font(.footnote.weight(.medium)).foregroundStyle(Pal.ink2)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
         }
@@ -271,12 +278,15 @@ struct Chip: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Text(text)
             .font(.caption.weight(.medium))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .foregroundStyle(label)
-            .background(color == .secondary ? Pal.field : color.opacity(0.10), in: Capsule())
-            .background(Pal.card, in: Capsule())
+            .background(color == .secondary ? Pal.field : color.opacity(0.10), in: shape)
+            .background(Pal.card, in: shape)
     }
 }
 

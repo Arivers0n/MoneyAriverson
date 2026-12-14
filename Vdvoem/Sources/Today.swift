@@ -629,6 +629,7 @@ struct StatusSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .title2) private var emojiSide: CGFloat = 52
     @State private var picked: StatusKind?
     @State private var customTitle = ""
     @State private var customEmoji = ""
@@ -663,10 +664,8 @@ struct StatusSheet: View {
                     }
                     photoCard
                     VStack(spacing: 10) {
-                        TextField("Где вы? (по желанию)", text: $place)
-                            .padding(16).background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
-                        TextField("Пара слов к статусу", text: $note)
-                            .padding(16).background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
+                        statusField("Где вы? (по желанию)", text: $place)
+                        statusField("Пара слов к статусу", text: $note)
                     }
                     if let error { Text(error).font(.footnote).foregroundStyle(.red) }
                     Button { Task { await send() } } label: {
@@ -686,7 +685,8 @@ struct StatusSheet: View {
                     .buttonStyle(PressStyle())
                     .disabled(!canSend || sending)
                     Text("Статус виден партнёру, пока вы его не смените или не уберёте.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.footnote).foregroundStyle(Pal.muted).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                     if store.statusNow(.me) != nil {
                         Button("Убрать статус", role: .destructive) { store.clearStatus(); dismiss() }
                     }
@@ -722,43 +722,52 @@ struct StatusSheet: View {
 
     // MARK: Свой статус
 
+    private func statusField(_ title: String, text: Binding<String>) -> some View {
+        TextField(text: text, prompt: Text(title).foregroundColor(Pal.muted), axis: .vertical) { Text(title) }
+            .accessibilityLabel(title)
+            .foregroundStyle(Pal.ink)
+            .lineLimit(1...4)
+            .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 52)
+            .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
+    }
+
     private var customCard: some View {
         let on = isCustom
         let c = Color(hex: customStatusKind.hex)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "pencil.line").foregroundStyle(c)
+                Image(systemName: "pencil.line").foregroundStyle(Pal.textColor(c))
                 Text("Свой статус").font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Spacer()
             }
-            let editor = type.isAccessibilitySize
+            let editor = type >= .xxLarge
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                 : AnyLayout(HStackLayout(spacing: 10))
             editor {
                 TextField("🙂", text: $customEmoji)
                     .accessibilityLabel("Эмодзи статуса")
-                    .font(.system(size: 26)).multilineTextAlignment(.center)
-                    .frame(width: 56, height: 52)
+                    .font(.title2).multilineTextAlignment(.center)
+                    .frame(width: max(56, emojiSide), height: max(52, emojiSide))
                     .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
                     .onChange(of: customEmoji) { _, v in
                         // Только один символ-эмодзи
                         if v.count > 1 { customEmoji = String(v.suffix(1)) }
                         if !v.isEmpty { select(customStatusKind) }
                     }
-                TextField("Название статуса", text: $customTitle, axis: .vertical)
-                    .lineLimit(1...4)
-                    .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 52)
-                    .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
+                statusField("Название статуса", text: $customTitle)
                     .onChange(of: customTitle) { _, v in if !v.isEmpty { select(customStatusKind) } }
             }
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(statusEmojis, id: \.self) { e in
                         Button { customEmoji = e; select(customStatusKind) } label: {
-                            Text(e).font(.system(size: 22)).frame(width: 40, height: 40)
+                            Text(e).font(.title2)
+                                .frame(width: max(44, emojiSide - 8), height: max(44, emojiSide - 8))
                                 .background(customEmoji == e ? c.opacity(0.2) : Pal.field, in: Circle())
                         }
                         .buttonStyle(PressStyle())
+                        .accessibilityAddTraits(customEmoji == e ? .isSelected : [])
                     }
                 }
             }.scrollIndicators(.hidden)
@@ -773,7 +782,7 @@ struct StatusSheet: View {
     /// Свои статусы, которые уже ставили.
     private var recent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Недавние").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            Text("Недавние").font(.footnote.weight(.medium)).foregroundStyle(Pal.muted)
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(store.recentCustomStatuses) { s in
@@ -781,9 +790,11 @@ struct StatusSheet: View {
                             customTitle = s.title; customEmoji = s.emoji ?? ""; select(customStatusKind)
                         } label: {
                             Text([s.emoji ?? "", s.title].filter { !$0.isEmpty }.joined(separator: " "))
-                                .font(.subheadline).foregroundStyle(.primary).lineLimit(1)
-                                .padding(.horizontal, 14).frame(height: 36)
-                                .background(Pal.field, in: Capsule())
+                                .font(.subheadline).foregroundStyle(Pal.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: 250, alignment: .leading)
+                                .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
+                                .background(Pal.field, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                         .buttonStyle(PressStyle())
                     }
@@ -798,20 +809,23 @@ struct StatusSheet: View {
         let on = picked?.id == k.id
         return Button { select(k) } label: {
             VStack(spacing: 6) {
-                Image(systemName: k.symbol).font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color(hex: k.hex)).frame(height: 28)
-                Text(k.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                Image(systemName: k.symbol).font(.title2.weight(.semibold))
+                    .foregroundStyle(Pal.textColor(Color(hex: k.hex))).frame(minHeight: 28)
+                Text(k.title).font(.subheadline.weight(.medium)).foregroundStyle(Pal.ink)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 6)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12)
-            .background(on ? Color(hex: k.hex).opacity(0.22) : Pal.card,
+            .background(on ? Color(hex: k.hex).opacity(0.10) : Color.clear,
                         in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
+            .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous)
                 .stroke(on ? Color(hex: k.hex) : Color.clear, lineWidth: 2))
         }
         .buttonStyle(PressStyle())
+        .accessibilityLabel(k.title)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func select(_ k: StatusKind) {
@@ -823,7 +837,7 @@ struct StatusSheet: View {
     // MARK: Фото
 
     private var photoCard: some View {
-        let pickerAccent = store.meColor
+        let pickerAccent = Pal.meText
         let has = photo != nil || keepOldPhoto != nil
         return VStack(spacing: 10) {
             PhotosPicker(selection: $pickedPhoto, matching: .images) {
@@ -836,17 +850,19 @@ struct StatusSheet: View {
                         RemoteImage(media: old.media, file: old.file, thumb: "720x0").frame(height: 180)
                     } else {
                         HStack(spacing: 10) {
-                            Image(systemName: "photo.badge.plus").font(.system(size: 22)).foregroundStyle(pickerAccent)
+                            Image(systemName: "photo.badge.plus").font(.title2).foregroundStyle(pickerAccent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Добавить фото к статусу").font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                                Text("Партнёр увидит его на экране «Сегодня»").font(.caption).foregroundStyle(.secondary)
+                                Text("Партнёр увидит его на экране «Сегодня»").font(.caption).foregroundStyle(Pal.muted)
                             }
-                            Spacer()
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 16).padding(.vertical, 12)
                     }
                 }
-                .frame(height: has ? 180 : 68)
+                .frame(minHeight: has ? 180 : 68, maxHeight: has ? 180 : nil)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.r(18), style: .continuous))
             }
             .buttonStyle(PressStyle())

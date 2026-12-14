@@ -32,7 +32,7 @@ struct StatusFeedView: View {
                                 StatusStoryCard(s: story.item, until: story.until)
                             }
                         } header: {
-                            Text(dayTitle(day.id)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(dayTitle(day.id)).font(.footnote.weight(.semibold)).foregroundStyle(Pal.muted)
                                 .frame(maxWidth: .infinity, alignment: .center).padding(.top, 8)
                         }
                     }
@@ -50,6 +50,7 @@ struct StatusStoryCard: View {
     let until: Date?
     @VDMotionActive private var motionActive
     @State private var visible = false
+    @Environment(\.dynamicTypeSize) private var type
 
     private func symbol(_ symbol: String, lifted: Bool) -> some View {
         VStack(spacing: 18) {
@@ -86,24 +87,30 @@ struct StatusStoryCard: View {
                 }
             }
             VStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock").font(.caption.weight(.semibold))
-                    Text("\(s.started.formatted(t))" + (until.map { " — \($0.formatted(t))" } ?? " — сейчас"))
-                        .font(.caption.weight(.semibold))
-                    Spacer(minLength: 4)
-                    Circle().fill(store.color(s.who)).frame(width: 9, height: 9)
-                    Text(store.name(s.who)).font(.caption.weight(.semibold)).lineLimit(1)
+                let layout = type >= .xLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 6))
+                layout {
+                    Label("\(s.started.formatted(t))" + (until.map { " — \($0.formatted(t))" } ?? " — сейчас"),
+                          systemImage: "clock")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if type < .xLarge { Spacer(minLength: 4) }
+                    HStack(spacing: 6) {
+                        Circle().fill(store.color(s.who)).frame(width: 9, height: 9)
+                        Text(store.name(s.who)).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 9)
                 .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(14)
-                Spacer(minLength: 0)
+                Spacer(minLength: 144)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(s.title).font(.title.bold()).lineLimit(2)
+                    Text(s.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true)
                     if !s.place.isEmpty || !s.note.isEmpty {
                         Text([s.place, s.note].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.subheadline).lineLimit(2)
+                            .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .foregroundStyle(.white)
@@ -116,7 +123,7 @@ struct StatusStoryCard: View {
                 }
             }
         }
-        .frame(height: 380)
+        .frame(minHeight: 380)
         .clipShape(RoundedRectangle(cornerRadius: Theme.r(34), style: .continuous))
         .shadow(color: c.opacity(0.25), radius: 14, y: 8)
         .onAppear { visible = true }

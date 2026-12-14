@@ -80,6 +80,18 @@ extension Pal {
     static var partnerText: Color { VDInkCache.shared.resolve().partnerText }
     static var meWash: Color { VDInkCache.shared.resolve().meWash }
     static var partnerWash: Color { VDInkCache.shared.resolve().partnerWash }
+
+    // Feedback colors need the same foreground correction as both partners' tints.
+    // Convert a fixed sRGB seed in both modes so Auto also updates on a scheme change.
+    static func textColor(_ seed: Color) -> Color {
+        let tones = VDInkCache.shared.resolve()
+        let rgb = VDAdaptivePalette.RGB(seed)
+        return Color(light: tones.light.readable(rgb).color, dark: tones.dark.readable(rgb).color)
+    }
+
+    static var warning: Color { textColor(Color(hex: "E87910")) }
+    static var overdue: Color { textColor(Color(hex: "D73948")) }
+    static var positive: Color { textColor(Color(hex: "198258")) }
 }
 
 // MARK: - Палитра экрана «Сегодня»

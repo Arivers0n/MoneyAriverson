@@ -88,7 +88,8 @@ struct ChatView: View {
                     else { textBubble(m) }
                     if showTime {
                         Text(m.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.caption2).foregroundStyle(Pal.muted)
+                            .font(.caption.monospacedDigit()).foregroundStyle(Pal.ink2)
+                            .fixedSize()
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Pal.card, in: Capsule())
                             .padding(.bottom, 4)
@@ -134,7 +135,7 @@ struct ChatView: View {
             if sync.status != .live {
                 let local = size.isAccessibilitySize ? "Локально, без отправки" : "Локальный чат · сообщения не отправляются"
                 Text(sync.status == .notPaired ? local : sync.statusText)
-                    .font(.footnote.weight(.medium)).foregroundStyle(Pal.ink2)
+                    .font(.footnote.weight(.medium)).foregroundStyle(Pal.ink)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12).padding(.vertical, 4)
@@ -187,9 +188,10 @@ struct ChatView: View {
                 .accessibilityLabel("Автор: \(store.name(sender))")
             }
             TextField("Сообщение", text: $text,
-                      prompt: Text(size.isAccessibilitySize ? "Текст" : "Сообщение").foregroundColor(Pal.muted),
+                      prompt: Text(size >= .xLarge ? "Текст" : "Сообщение").foregroundColor(Pal.ink2),
                       axis: .vertical)
                 .foregroundStyle(Pal.ink)
+                .accessibilityLabel("Сообщение")
                 .lineLimit(1...(size.isAccessibilitySize ? 2 : 4))
                 .padding(.horizontal, size.isAccessibilitySize ? 10 : 16).padding(.vertical, 11)
                 .frame(minHeight: 44)
@@ -203,7 +205,7 @@ struct ChatView: View {
                 } label: { roundIcon("mic.fill") }
                 .accessibilityLabel("Записать голосовое сообщение")
             } else {
-                Button(action: send) { roundIcon("arrow.up").opacity(empty ? 0.4 : 1) }
+                Button(action: send) { roundIcon("arrow.up", inactive: empty) }
                     .disabled(empty)
                     .accessibilityLabel("Отправить сообщение")
             }
@@ -211,11 +213,11 @@ struct ChatView: View {
         .buttonStyle(PressStyle())
     }
 
-    private func roundIcon(_ symbol: String) -> some View {
+    private func roundIcon(_ symbol: String, inactive: Bool = false) -> some View {
         Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(store.meColor.onAccent)
+            .foregroundStyle(inactive ? Pal.muted : store.meColor.onAccent)
             .frame(width: 44, height: 44)
-            .background(store.meColor, in: Circle())
+            .background(inactive ? Pal.field : store.meColor, in: Circle())
     }
 
     private func send() {

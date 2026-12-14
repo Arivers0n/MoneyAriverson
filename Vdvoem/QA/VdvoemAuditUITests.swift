@@ -292,11 +292,13 @@ final class VdvoemAuditUITests: XCTestCase {
     @MainActor func testModuleMovies() { module("movies", .label("Общий список пуст"), .additional(.label("Вместе"))) }
 
     @MainActor func testGameCatalog() {
+        print("[VDPLAY:catalog:launch]")
         let app = open("games")
         defer { app.terminate() }
         let kinds = ["ttt", "four", "reversi", "checkers", "dots", "battleship", "durak", "memory", "rps", "hangman"]
         let pairedOnly: Set<String> = ["battleship", "durak", "rps", "hangman"]
-        for kind in kinds {
+        for (index, kind) in kinds.enumerated() {
+            print("[VDPLAY:catalog:tile-\(index)]")
             let tile = app.buttons["games.new." + kind]
             guard inFrame(tile, in: app) else { XCTFail("VDQA:game:catalog"); return }
             XCTAssertEqual(tile.isEnabled, !pairedOnly.contains(kind), "VDQA:game:pair")
@@ -304,14 +306,17 @@ final class VdvoemAuditUITests: XCTestCase {
     }
 
     @MainActor func testGameRoundAndRematch() {
+        print("[VDPLAY:round:launch]")
         let app = open("games")
         defer { app.terminate() }
         let start = app.buttons["games.new.ttt"]
         guard start.waitForExistence(timeout: 6), reveal(start, in: app) else { XCTFail("VDQA:game:start"); return }
+        print("[VDPLAY:round:start]")
         start.tap()
         let turn = identified("games.turn", in: app)
         guard turn.waitForExistence(timeout: 6) else { XCTFail("VDQA:game:turn"); return }
         for (i, index) in [0, 3, 1, 4, 2].enumerated() {
+            print("[VDPLAY:round:move-\(i)]")
             let cross = i.isMultiple(of: 2)
             let player = cross ? "Тест А" : "Тест Б"
             expect(turn, NSPredicate(format: "label == %@", "Ход: " + player), "VDQA:game:turn")
@@ -321,16 +326,19 @@ final class VdvoemAuditUITests: XCTestCase {
             cell.tap()
             expect(cell, NSPredicate(format: "value == %@", cross ? "Крестик" : "Нолик"), "VDQA:game:move")
         }
+        print("[VDPLAY:round:winner]")
         expect(turn, NSPredicate(format: "label == %@", "Победа: Тест А"), "VDQA:game:winner")
         capture("game-victory")
         let again = app.buttons["games.rematch"]
         guard reveal(again, in: app) else { XCTFail("VDQA:game:rematch"); return }
+        print("[VDPLAY:round:rematch]")
         again.tap()
         let active = app.buttons["games.playing.ttt"]
         let finished = app.buttons["games.finished.ttt"]
         guard inFrame(active, in: app, forTap: true), inFrame(finished, in: app) else { XCTFail("VDQA:game:history"); return }
         XCTAssertTrue(finished.label.contains("Победа: Тест А"), "VDQA:game:history")
         guard inFrame(active, in: app, forTap: true, back: true) else { XCTFail("VDQA:game:restart"); return }
+        print("[VDPLAY:round:restart]")
         active.tap()
         expect(turn, NSPredicate(format: "label == %@", "Ход: Тест Б"), "VDQA:game:restart")
         XCTAssertEqual(app.buttons["games.ttt.0"].value as? String, "Пусто", "VDQA:game:restart")
@@ -417,11 +425,68 @@ final class VdvoemAuditUITests: XCTestCase {
         XCTAssertTrue(named("История", in: app).waitForExistence(timeout: 4), "VDQA:jar:clear")
     }
 
+    // Never log a label, value, description, arbitrary identifier or screenshot.
+    // Map stable fixture controls to a closed vocabulary and locate the rest by
+    // role and rounded frame in screen points. A missing element is legitimate.
+    @MainActor private func auditMarker(_ issue: XCUIAccessibilityAuditIssue, screen: String) -> String {
+        let kind: String
+        switch issue.auditType {
+        case .contrast: kind = "contrast"
+        case .textClipped: kind = "clipped"
+        case .dynamicType: kind = "dynamic-type"
+        case .hitRegion: kind = "hit-region"
+        case .sufficientElementDescription: kind = "label"
+        case .trait: kind = "traits"
+        case .elementDetection: kind = "detection"
+        default: kind = "other"
+        }
+        let prefix = "[VDAX:\(screen):\(kind):"
+        guard let element = issue.element else { return prefix + "none]" }
+        guard let node = try? element.snapshot() else { return prefix + "unresolved]" }
+        let role: String
+        switch node.elementType {
+        case .button: role = "button"
+        case .staticText: role = "text"
+        case .image: role = "image"
+        case .textField, .textView, .searchField: role = "field"
+        case .cell: role = "cell"
+        case .switch: role = "switch"
+        case .slider: role = "slider"
+        case .navigationBar: role = "navigation"
+        default: role = "other"
+        }
+        let part: String
+        switch node.identifier {
+        case "pair.scope": part = "pair"
+        case "tasks.completed": part = "completed"
+        case "calendar.next", "calendar.previous": part = "month"
+        case "appearance.scope", "appearance.revertTheme": part = "styles"
+        case "nearby.myStatus", "nearby.partner": part = "status"
+        case "nearby.chat", "nearby.hug": part = "action"
+        case "nearby.meeting", "nearby.sleep": part = "summary"
+        case let id where id.hasPrefix("tab."): part = "dock"
+        case let id where id.hasPrefix("more."): part = "tile"
+        case let id where id.hasPrefix("calendar.day."): part = "day"
+        case let id where id.hasPrefix("appearance.palette."): part = "palette"
+        default: part = "unknown"
+        }
+        let f = node.frame
+        let coords = [f.origin.x, f.origin.y, f.size.width, f.size.height]
+        let frame = coords.allSatisfy { $0.isFinite && abs($0) <= 8192 }
+            ? coords.map { String(Int($0.rounded())) }.joined(separator: ",") : "na"
+        return prefix + "\(role):\(part):\(frame)]"
+    }
+
     @MainActor private func audit(_ screen: String) throws {
+        continueAfterFailure = true // Report every issue; each still fails this XCTest.
         let app = open(screen)
         defer { app.terminate() }
         XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 8))
-        try app.performAccessibilityAudit()
+        try app.performAccessibilityAudit(for: .all) { issue in
+            let marker = self.auditMarker(issue, screen: screen)
+            XCTContext.runActivity(named: marker) { _ in print(marker) }
+            return false // Never consume an Apple finding: XCTest still records the failure.
+        }
     }
 
     // One result per screen; an audit failure cannot skip the rest.

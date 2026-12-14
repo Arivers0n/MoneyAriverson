@@ -365,9 +365,9 @@ def reason(raw):
     if line: parts.append("L"+line[1])
     return " ".join(parts+[",".join(labels[:5]) if labels else "unclassified"])
 
-def read_result(path,section):
+def read_result(path,section,*options):
     try:
-        proc=subprocess.run(["xcrun","xcresulttool","get","test-results",section,"--path",str(path)],
+        proc=subprocess.run(["xcrun","xcresulttool","get","test-results",section,"--path",str(path),*options],
                             env=ENV,capture_output=True,check=False,timeout=45)
         if proc.returncode!=0: return {}
         root=json.loads(proc.stdout)
@@ -375,7 +375,40 @@ def read_result(path,section):
     except (OSError,ValueError,TypeError,subprocess.SubprocessError):
         return {}
 
-def report_result(path,suffix,expected):
+# Only these bounded, fixture-only tokens may leave the temporary runner.
+# Activity names are a second source when Xcode doesn't forward Swift stdout.
+AX_TESTS = {"today-root":"testAccessibilityToday", "calendar":"testAccessibilityCalendar",
+            "tasks":"testAccessibilityTasks", "wishes":"testAccessibilityWishes",
+            "chat":"testAccessibilityChat", "more":"testAccessibilityMore",
+            "appearance":"testAccessibilityAppearance", "status":"testAccessibilityStatus"}
+AX_MARKER = re.compile(
+    r"\[VDAX:("+"|".join(AX_TESTS)+r"):(contrast|clipped|dynamic-type|hit-region|label|traits|detection|other):"
+    r"(none|unresolved|(?:button|text|image|field|cell|switch|slider|navigation|other):"
+    r"(?:pair|completed|month|styles|status|action|summary|dock|tile|day|palette|unknown):"
+    r"(?:na|-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}))\]")
+PLAY_MARKER = re.compile(
+    rb"\[VDPLAY:(catalog:(?:launch|tile-[0-9])|round:(?:launch|start|move-[0-4]|winner|rematch|restart))\]")
+
+def collect_ax(markers,text,expected):
+    for screen,kind,detail in AX_MARKER.findall(text):
+        test=AX_TESTS[screen]
+        if test not in expected: continue
+        if "," in detail and any(abs(int(n))>8192 for n in detail.rsplit(":",1)[1].split(",")): continue
+        markers.add((test,kind,detail))
+
+def trace_console(log,suffix,expected):
+    log.seek(0)
+    ax=set()
+    play={}
+    for line in iter(lambda:log.readline(65536),b""):
+        if b"[VDAX:" in line: collect_ax(ax,line.decode("utf-8","replace"),expected)
+        for token in PLAY_MARKER.findall(line):
+            name="testGameCatalog" if token.startswith(b"catalog:") else "testGameRoundAndRematch"
+            if name in expected: play[name]=token.decode("ascii")
+    for name in sorted(play): print("XCSTAGE",suffix,name,play[name])
+    return ax
+
+def report_result(path,suffix,expected,markers=None):
     require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
             "unknown simulated profile")
     summary=read_result(path,"summary")
@@ -395,6 +428,8 @@ def report_result(path,suffix,expected):
     # only reports a generic failure or an aggregate count.
     tree=read_result(path,"tests")
     states={}
+    identifiers={}
+    markers=set() if markers is None else markers
     def walk(nodes,current=None):
         for node in nodes if isinstance(nodes,list) else []:
             if not isinstance(node,dict): continue
@@ -404,10 +439,23 @@ def report_result(path,suffix,expected):
                 status=node.get("result")
                 if status in ("Passed","Failed","Skipped","Expected Failure","Unknown"):
                     states[name]=status
+                ident=node.get("nodeIdentifier")
+                if isinstance(ident,str) and re.fullmatch(r"(?:[a-zA-Z0-9_.-]+/){0,3}"+name+r"(?:\(\))?",ident):
+                    identifiers[name]=ident
             if kind in ("Failure Message","Test Failure"):
                 failures.add((name or "runner",reason(node.get("name",""))))
             walk(node.get("children"),name)
     walk(tree.get("testNodes",[]))
+    for name in expected:
+        if name not in AX_TESTS.values() or states.get(name)!="Failed": continue
+        if not any(row[0]==name for row in markers):
+            ident=identifiers.get(name,"VdvoemAuditUITests/"+name+"()")
+            activities=read_result(path,"activities","--test-id",ident)
+            collect_ax(markers,json.dumps(activities,ensure_ascii=True),(name,))
+        if not any(row[0]==name for row in markers):
+            print("XCAX",suffix,name,"no-marker")
+    for name,kind,detail in sorted(markers):
+        print("XCAX",suffix,name,kind,detail)
     for name in sorted(states):
         print("XCSTATUS",suffix,name,states[name])
     for name,detail in sorted(failures)[:120]:
@@ -420,12 +468,13 @@ def report_result(path,suffix,expected):
     missing=sorted(set(expected)-set(states))
     if missing: print("XCFAIL",suffix,"runner","tests-not-run",",".join(missing))
     return (summary.get("result") in ("Passed","Succeeded","Success") and passed==total==len(expected)
-            and failed==0 and skipped in (None,0) and not failures and not missing
+            and failed==0 and skipped in (None,0) and not failures and not missing and not markers
             and set(states)==set(expected) and all(states[k]=="Passed" for k in expected))
 
-def test_shards(size):
+def test_shards(size,family="phone"):
     # A cold iPad can spend several minutes just launching the 18 smoke fixtures.
     # Keep completed tests readable even when an unrelated invocation times out.
+    require(family in ("phone","pad"),"unknown device family")
     smoke=("screens",("testScreens",),300)
     if size=="accessibility-extra-large": return [smoke]
     require(size=="large","unexpected Dynamic Type size")
@@ -433,6 +482,11 @@ def test_shards(size):
     flows=tuple(t for t in TEST_IDS if t!="testScreens" and t not in audits+MODULE_TESTS+PLAY_TESTS)
     # Give slow interaction scenarios their own result bundles before broad smoke.
     groups=[("play-"+str(i//2+1), PLAY_TESTS[i:i+2], 220) for i in range(0,len(PLAY_TESTS),2)]
+    if family=="pad":
+        # R8: a cold launch timed out before either result in play-1 was readable.
+        # Keep play-2 / play-3 stable and collect the two missing results separately.
+        groups[:1]=[("play-1",("testGameCatalog",),300),
+                    ("play-4",("testGameRoundAndRematch",),300)]
     groups.extend([("flows",flows,300),smoke])
     module_ranges=((0,8,180),(8,12,190),(12,16,190),(16,24,180))
     groups.extend(("modules-"+str(i),MODULE_TESTS[a:b],limit)
@@ -448,18 +502,22 @@ def run_shard(project,common,results,suffix,expected,limit):
     action.extend("-only-testing:VdvoemAuditUITests/VdvoemAuditUITests/"+name for name in expected)
     print("XCSHARD",suffix,"expected",len(expected),"limit",limit)
     ok=False
-    try:
-        # Do not publish console snapshots or simulator paths in the workflow log.
-        proc=subprocess.run([str(x) for x in (*common,*action,"test-without-building")],
-                            cwd=project,env=ENV,stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,timeout=limit,check=False)
-        ok=proc.returncode==0
-        if not ok: print("XCFAIL",suffix,"runner","test-exit",int(proc.returncode))
-    except subprocess.TimeoutExpired:
-        print("XCFAIL",suffix,"runner","execution-timeout")
-    except OSError:
-        print("XCFAIL",suffix,"runner","unable-to-start")
-    complete=report_result(bundle,suffix,expected)
+    trace=any(name in AX_TESTS.values() or name in PLAY_TESTS[:2] for name in expected)
+    command=[str(x) for x in (*common,*action,"test-without-building") if not (trace and x=="-quiet")]
+    # Never publish console dumps or write them into the artifact directory.
+    # An unlinked temporary file also retains progress on TimeoutExpired.
+    with tempfile.TemporaryFile() as log:
+        try:
+            proc=subprocess.run(command,cwd=project,env=ENV,stdout=log if trace else subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,timeout=limit,check=False)
+            ok=proc.returncode==0
+            if not ok: print("XCFAIL",suffix,"runner","test-exit",int(proc.returncode))
+        except subprocess.TimeoutExpired:
+            print("XCFAIL",suffix,"runner","execution-timeout")
+        except OSError:
+            print("XCFAIL",suffix,"runner","unable-to-start")
+        markers=trace_console(log,suffix,expected)
+    complete=report_result(bundle,suffix,expected,markers)
     return ok and complete
 
 def simulator_tests(project,derived,results):
@@ -485,7 +543,7 @@ def simulator_tests(project,derived,results):
                 run("xcrun","simctl","ui",udid,"content_size",size)
                 profile=family+"-"+size
                 passed=True
-                for name,expected,limit in test_shards(size):
+                for name,expected,limit in test_shards(size,family):
                     suffix=profile+"-"+name
                     if not run_shard(project,common,results,suffix,expected,limit):
                         failed.append(suffix)

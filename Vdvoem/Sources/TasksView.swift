@@ -32,7 +32,8 @@ struct TasksView: View {
                         Label("Нет активных задач", systemImage: "checkmark.circle")
                             .font(.headline).foregroundStyle(.primary)
                         Text(done.isEmpty ? "В этой вкладке пока ничего нет." : "Завершённые задачи остаются в истории ниже.")
-                            .font(.subheadline).foregroundStyle(.primary.opacity(0.78))
+                            .font(.subheadline).foregroundStyle(Pal.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16).card()
                 }
@@ -93,59 +94,83 @@ struct TaskRow: View {
     @Binding var t: TaskItem
     /// В группах по человеку имя уже в заголовке; показываем его только там, где группа смешанная.
     var showOwner = true
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                withAnimation(Motion.spring) { t.done.toggle() }
-                if t.done {
-                    Notifier.cancel(t.id.uuidString)
-                    store.success()
-                } else {
-                    if store.p.notifications, let due = t.due {
-                        Notifier.schedule(id: t.id.uuidString, title: "Задача", body: t.title, at: due)
-                    }
-                    store.tap()
+        Group {
+            if type >= .xxLarge {
+                VStack(alignment: .leading, spacing: 6) {
+                    details
+                    HStack { completion; Spacer(); actions }
                 }
-            } label: {
-                DrawnCheck(done: t.done, color: store.color(t.owner ?? .me), size: 26)
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel(t.done ? "Вернуть задачу в активные" : "Завершить задачу")
-            .accessibilityHint(t.title)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(t.title).font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { metadata }
-                        .fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 4) { metadata }
+            } else {
+                HStack(spacing: 12) {
+                    completion
+                    details
+                    Spacer(minLength: 0)
+                    actions
                 }
-                if !t.note.isEmpty { Text(t.note).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             }
-            Spacer(minLength: 0)
-
-            Menu {
-                if t.owner != .me { Button("Взять себе", systemImage: "hand.raised") { t.owner = .me } }
-                if t.owner != .partner { Button("Поставить: \(store.name(.partner))", systemImage: "arrowshape.turn.up.right") { t.owner = .partner } }
-                if t.owner != nil { Button("Вернуть в свободные", systemImage: "arrow.uturn.backward") { t.owner = nil } }
-                Button("Удалить", systemImage: "trash", role: .destructive) {
-                    let id = t.id
-                    store.data.tasks.removeAll { $0.id == id }
-                    Notifier.cancel(id.uuidString)
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(.primary.opacity(0.82))
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("Действия с задачей")
         }
         .padding(10)
         .card()
+    }
+
+    private var completion: some View {
+        Button {
+            withAnimation(Motion.spring) { t.done.toggle() }
+            if t.done {
+                Notifier.cancel(t.id.uuidString)
+                store.success()
+            } else {
+                if store.p.notifications, let due = t.due {
+                    Notifier.schedule(id: t.id.uuidString, title: "Задача", body: t.title, at: due)
+                }
+                store.tap()
+            }
+        } label: {
+            DrawnCheck(done: t.done, color: store.color(t.owner ?? .me), size: 26)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(t.done ? "Вернуть задачу в активные" : "Завершить задачу")
+        .accessibilityHint(t.title)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(t.title).font(.body.weight(.medium))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { metadata }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) { metadata }
+            }
+            if !t.note.isEmpty {
+                Text(t.note).font(.caption).foregroundStyle(Pal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var actions: some View {
+        Menu {
+            if t.owner != .me { Button("Взять себе", systemImage: "hand.raised") { t.owner = .me } }
+            if t.owner != .partner { Button("Поставить: \(store.name(.partner))", systemImage: "arrowshape.turn.up.right") { t.owner = .partner } }
+            if t.owner != nil { Button("Вернуть в свободные", systemImage: "arrow.uturn.backward") { t.owner = nil } }
+            Button("Удалить", systemImage: "trash", role: .destructive) {
+                let id = t.id
+                store.data.tasks.removeAll { $0.id == id }
+                Notifier.cancel(id.uuidString)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .foregroundStyle(Pal.ink2)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Действия с задачей")
+        .accessibilityHint(t.title)
     }
 
     @ViewBuilder private var metadata: some View {
@@ -154,11 +179,15 @@ struct TaskRow: View {
             else { Chip(text: "Свободная") }
         }
         if let date = t.due {
-            Label(date.formatted(Date.FormatStyle().locale(ruLocale).day().month(.abbreviated)), systemImage: "calendar")
-                .font(.caption).foregroundStyle(date < Date() && !t.done ? Color.red : Color.primary.opacity(0.78))
+            let overdue = date < Date() && !t.done
+            let due = date.formatted(Date.FormatStyle().locale(ruLocale).day().month(.abbreviated))
+            Label(overdue ? "Просрочено · \(due)" : due, systemImage: "calendar")
+                .font(.caption).foregroundStyle(overdue ? Pal.overdue : Pal.ink2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         if !t.done && t.priority > 0 {
-            Text(t.priority == 1 ? "Важная" : "Срочная").font(.caption.weight(.medium)).foregroundStyle(.orange)
+            Text(t.priority == 1 ? "Важная" : "Срочная").font(.caption.weight(.medium))
+                .foregroundStyle(Pal.warning).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

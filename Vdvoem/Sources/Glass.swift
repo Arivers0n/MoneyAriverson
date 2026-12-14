@@ -147,12 +147,15 @@ enum NavFont {
         case .mono: design = .monospaced
         case .standard: design = .default
         }
-        func font(_ size: CGFloat, _ w: UIFont.Weight) -> UIFont {
-            let base = UIFont.systemFont(ofSize: size, weight: w)
-            if let d = base.fontDescriptor.withDesign(design) { return UIFont(descriptor: d, size: size) }
-            return base
+        // Keep the text style in the descriptor; a fixed point size loses Dynamic Type.
+        func font(_ role: UIFont.TextStyle) -> UIFont {
+            let base = UIFont.preferredFont(forTextStyle: role)
+            var descriptor = base.fontDescriptor.withDesign(design) ?? base.fontDescriptor
+            if role == .largeTitle {
+                descriptor = descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.traitBold)) ?? descriptor
+            }
+            return UIFont(descriptor: descriptor, size: 0)
         }
-        let large = font(34, .bold), small = font(17, .semibold)
         func make(_ transparent: Bool) -> UINavigationBarAppearance {
             let a = UINavigationBarAppearance()
             if transparent {
@@ -162,8 +165,12 @@ enum NavFont {
                 a.backgroundColor = UIColor(Pal.bg)
                 a.shadowColor = UIColor.separator.withAlphaComponent(0.18)
             }
-            a.largeTitleTextAttributes = [.font: large]
-            a.titleTextAttributes = [.font: small]
+            // The navigation bar owns fitting, Bold Text and the large-content viewer.
+            // At accessibility sizes let UIKit apply its own title metrics.
+            if design != .default && !UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory {
+                a.largeTitleTextAttributes = [.font: font(.largeTitle)]
+                a.titleTextAttributes = [.font: font(.headline)]
+            }
             return a
         }
         // Только в начале списка виден фон. При прокрутке подписи не просвечивают сквозь заголовок.

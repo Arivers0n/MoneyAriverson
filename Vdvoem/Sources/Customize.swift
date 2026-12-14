@@ -377,7 +377,7 @@ struct TabGlyph: View {
 
     var body: some View {
         let size: CGFloat = selected ? 24 : 22
-        let c = color.boosted(minS: 0.55, minB: 0.8)
+        let c = TodayPalette.readable(color.boosted(minS: 0.55, minB: 0.8), dark: dark)
         Group {
             switch style {
             case 1:
@@ -639,7 +639,7 @@ struct GlassDock: View {
 
     // MARK: Свёрнутая таблетка
 
-    private var compactWidth: CGFloat { 152 }
+    @ScaledMetric(relativeTo: .footnote) private var compactWidth: CGFloat = 152
 
     private var labelColor: Color {
         TodayPalette.readable(store.meColor, dark: scheme == .dark)
@@ -667,7 +667,8 @@ struct GlassDock: View {
                 TabGlyph(symbol: t.symbol, color: st == 2 ? Color(hex: t.hex) : store.meColor, color2: store.partnerColor,
                          style: st, selected: true, dark: scheme == .dark)
                     .scaleEffect(0.85).frame(width: 34)
-                Text(shortName(t)).font(.system(size: 13, weight: .semibold)).foregroundStyle(labelColor).lineLimit(1)
+                Text(shortName(t)).font(.footnote.weight(.semibold))
+                    .foregroundStyle(labelColor).fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundStyle(Pal.muted)
             }
             .frame(width: compactWidth, height: height)
@@ -734,6 +735,18 @@ struct GlassDock: View {
 
     // MARK: Один значок
 
+    private func condensedName(_ tab: AppTab) -> String {
+        switch tab.id {
+        case "today": return "День"
+        case "calendar": return "Кал."
+        case "tasks": return "Дела"
+        case "wishes": return "Мечты"
+        case "mood": return "Эмоции"
+        case "capsule": return "Время"
+        default: return shortName(tab)
+        }
+    }
+
     private func item(_ t: AppTab, index: Int, itemW: CGFloat) -> some View {
         let on = t.id == selected && !dock.editing
         let st = store.p.iconStyle
@@ -743,8 +756,12 @@ struct GlassDock: View {
             TabGlyph(symbol: t.symbol, color: st == 2 ? Color(hex: t.hex) : store.meColor, color2: store.partnerColor,
                      style: st, selected: on || dock.editing, dark: scheme == .dark)
                 .scaleEffect(on ? 0.94 : 0.86)
-            Text(shortName(t)).font(.system(size: itemW >= 68 ? 11 : 10, weight: on ? .semibold : .medium))
-                .foregroundStyle(on ? labelColor : Pal.faint).lineLimit(1).minimumScaleFactor(0.85)
+            ViewThatFits(in: .horizontal) {
+                Text(shortName(t)).fixedSize()
+                Text(condensedName(t)).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .font(.caption2.weight(on ? .semibold : .medium))
+            .foregroundStyle(on ? Pal.ink : Pal.ink2)
         }
         .frame(width: itemW, height: height)
         .contentShape(Rectangle())

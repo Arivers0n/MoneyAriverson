@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import LocalAuthentication
 import BackgroundTasks
+import Combine
 
 @main
 struct VdvoemApp: App {
@@ -50,6 +51,9 @@ struct VdvoemApp: App {
             .tint(Pal.meText)
             .animation(Store.spring, value: store.p.design)
             .onAppear { NavFont.apply(store.p.design) }
+            .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
+                NavFont.apply(store.p.design)
+            }
             .onChange(of: store.p.design) { _, d in NavFont.apply(d) }
             .onChange(of: store.p.themeID) { _, _ in NavFont.apply(store.p.design) }
             // Короткое содержимое не «пружинит» вверх-вниз: шапка и экран стоят на месте.

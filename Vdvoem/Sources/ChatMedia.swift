@@ -386,8 +386,8 @@ struct VoiceBubble: View {
                             if playing { mp.seek(id: m.id, fraction: Double(v.location.x / max(1, g.size.width))) }
                         })
                 }.frame(minWidth: 48, maxWidth: 150, minHeight: 26, maxHeight: 26)
-                Text(mmss(playing ? left : (m.dur ?? 0))).font(.caption2.monospacedDigit()).foregroundStyle(on)
-                    .contentTransition(.numericText())
+                Text(mmss(playing ? left : (m.dur ?? 0))).font(.caption.monospacedDigit()).foregroundStyle(on)
+                    .fixedSize().contentTransition(.numericText())
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)

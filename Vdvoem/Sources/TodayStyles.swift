@@ -215,6 +215,7 @@ struct TodayStyleHeader: View {
         VStack(alignment: .leading, spacing: 2) {
             if style.bigTitle {
                 Text("Сегодня").font(.largeTitle.bold()).tracking(-0.5)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
             Text(subtitle)
@@ -439,7 +440,9 @@ struct TaskCheckRow: View {
                 Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22)).foregroundStyle(task.done ? accent : muted)
                     .contentTransition(.symbolEffect(.replace))
-                Text(task.title).font(font).foregroundStyle(ink).strikethrough(task.done).lineLimit(type.isAccessibilitySize ? nil : (compact ? 3 : 2)).multilineTextAlignment(.leading)
+                Text(task.title).font(font).foregroundStyle(ink).strikethrough(task.done)
+                    .lineLimit(type >= .xLarge ? nil : (compact ? 3 : 2)).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 if task.priority > 0 {
                     if compact {

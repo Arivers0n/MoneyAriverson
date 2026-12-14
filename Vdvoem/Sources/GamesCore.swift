@@ -709,7 +709,9 @@ enum Hangman {
     static let maxWrong = 7
 
     static func normalize(_ s: String) -> String {
-        let word = s.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().replacingOccurrences(of: "Ё", with: "Е")
+        // При вставке «й» может состоять из «и» и отдельного знака краткости.
+        let word = s.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            .precomposedStringWithCanonicalMapping.replacingOccurrences(of: "Ё", with: "Е")
         return word.allSatisfy { alphabet.contains($0) } ? word : ""
     }
 
@@ -838,7 +840,8 @@ extension GameLogic {
             guard b.isEmpty, guesses.utf8.count <= 64, m.moves == guesses.count,
                   Set(guesses).count == guesses.count, guesses.allSatisfy({ Hangman.alphabet.contains($0) }) else { return false }
             guard let word = m.word else { return m.state == .playing && guesses.isEmpty && m.turn == m.starter }
-            guard word.utf8.count <= 28, (3...14).contains(word.count), word == Hangman.normalize(word),
+            // Старые сохранения допускают разложенную «Й» (до четырёх байт на букву).
+            guard word.utf8.count <= 56, (3...14).contains(word.count), word == Hangman.normalize(word),
                   m.turn == other(m.starter) else { return false }
             let wrong = Hangman.wrongCount(m)
             guard wrong <= Hangman.maxWrong else { return false }

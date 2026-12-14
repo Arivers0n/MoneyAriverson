@@ -27,6 +27,7 @@ struct WishesView: View {
 struct WishRow: View {
     @EnvironmentObject var store: Store
     @Binding var w: Wish
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -34,14 +35,22 @@ struct WishRow: View {
                 Circle().fill(store.color(w.owner)).frame(width: 10, height: 10).padding(.top, 7)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(w.title).font(.body.weight(.semibold)).strikethrough(w.got)
-                    HStack(spacing: 6) {
-                        Chip(text: store.name(w.owner), color: store.color(w.owner))
-                        if !w.price.isEmpty { Chip(text: w.price + " ₽") }
-                        Text(String(repeating: "★", count: min(max(w.priority, 0), 2) + 1)).font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { details }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 5) { details }
                     }
-                    if !w.note.isEmpty { Text(w.note).font(.caption).foregroundStyle(.secondary) }
+                    if !w.note.isEmpty {
+                        Text(w.note).font(.caption).foregroundStyle(Pal.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let u = WishLink.normalized(w.link) {
-                        Link(destination: u) { Label("Ссылка", systemImage: "link").font(.caption) }
+                        Link(destination: u) {
+                            Label("Ссылка", systemImage: "link").font(.subheadline)
+                                .foregroundStyle(Pal.meText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
                     }
                 }
                 Spacer()
@@ -56,16 +65,28 @@ struct WishRow: View {
                         store.data.wishes.removeAll { $0.id == id }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(.primary.opacity(0.82))
+                    Image(systemName: "ellipsis").foregroundStyle(Pal.ink2)
                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Действия с хотелкой")
+                .accessibilityHint(w.title)
             }
             if w.reserved && w.owner == .partner {
-                Label("Вы забронировали этот подарок", systemImage: "lock.fill").font(.caption).foregroundStyle(.green)
+                Label("Вы забронировали этот подарок", systemImage: "lock.fill")
+                    .font(.caption.weight(.medium)).foregroundStyle(Pal.positive)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14).card()
+        .padding(type.isAccessibilitySize ? 10 : 14).card()
+    }
+
+    @ViewBuilder private var details: some View {
+        Chip(text: store.name(w.owner), color: store.color(w.owner))
+        if !w.price.isEmpty { Chip(text: w.price + " ₽") }
+        let stars = min(max(w.priority, 0), 2) + 1
+        Text(String(repeating: "★", count: stars)).font(.caption)
+            .foregroundStyle(Pal.warning)
+            .accessibilityLabel("Приоритет: \(stars) из 3")
     }
 }
 
@@ -274,7 +295,8 @@ struct MoreView: View {
     }
 
     private var columns: [GridItem] {
-        if type >= .xxLarge { return [GridItem(.flexible())] }
+        if type.isAccessibilitySize { return [GridItem(.flexible())] }
+        if type >= .xLarge { return [GridItem(.adaptive(minimum: 190, maximum: 320), spacing: 12, alignment: .top)] }
         return [GridItem(.adaptive(minimum: 142, maximum: 260), spacing: 12, alignment: .top)]
     }
 
@@ -312,7 +334,7 @@ struct MoreView: View {
     }
 
     private var tools: some View {
-        let layout = type >= .xxLarge
+        let layout = type >= .xLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 4))
         return layout {
@@ -328,7 +350,7 @@ struct MoreView: View {
     }
 
     private func tool(_ title: String, _ symbol: String) -> some View {
-        let stacked = type < .xxLarge
+        let stacked = type < .xLarge
         let layout = stacked
             ? AnyLayout(VStackLayout(spacing: 6))
             : AnyLayout(HStackLayout(spacing: 12))

@@ -263,6 +263,7 @@ struct MatchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
     @State private var confirmDelete = false
+    @State private var startedRematch = false
     @State private var celebration: UUID?
     let matchID: UUID
 
@@ -309,14 +310,13 @@ struct MatchView: View {
                 }
             }
         }
-        .onChange(of: m?.moves) { _, _ in
-            if let m, m.state == .playing, m.turn == .me, !hotSeat { store.tap() }
-        }
-        .onChange(of: m?.state) { previous, current in
-            if previous == .playing && current == .won {
-                if motionActive { celebration = matchID }
-                store.tap()
-            }
+        .onChange(of: m) { previous, current in
+            guard let previous, let current, previous.id == current.id, previous.state == .playing else { return }
+            if current.state == .won, motionActive { celebration = matchID }
+            // Свой ход уже дал отклик в Store. Готовность флота и загаданное
+            // слово, наоборот, могут передать ход без изменения счётчика.
+            guard !hotSeat, available(current), !GameLogic.canAct(previous, as: .me) else { return }
+            if current.state != .playing || GameLogic.canAct(current, as: .me) { store.tap() }
         }
     }
 
@@ -359,10 +359,12 @@ struct MatchView: View {
     @ViewBuilder private func footer(_ m: GameMatch) -> some View {
         if m.state != .playing {
             Button {
-                guard available(m) else { return }
+                guard !startedRematch, available(m), store.match(m.id) == m else { return }
+                startedRematch = true
                 store.newMatch(m.kind, starter: GameLogic.other(m.starter))
                 dismiss()
             } label: { Text("Реванш").bigButton() }
+            .disabled(startedRematch)
             .accessibilityIdentifier("games.rematch")
         } else if !hotSeat && sync.status == .offline {
             Label("Нет связи. Ходы сохраняются на устройстве.", systemImage: "wifi.slash")

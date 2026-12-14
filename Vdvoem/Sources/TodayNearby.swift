@@ -82,10 +82,11 @@ struct TodayNearby: View {
                 AvatarFace(who: .partner, size: 40).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.name(.partner)).font(.headline)
-                        .lineLimit(type.isAccessibilitySize ? nil : 2)
+                        .lineLimit(type >= .xLarge ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let status {
                         Text(status.started, style: .relative)
-                            .font(.subheadline)
+                            .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel("Статус: \(status.started.agoText)")
                     }
                 }
@@ -95,11 +96,11 @@ struct TodayNearby: View {
             }
             Text(status?.title ?? (showConnect ? "Будем на связи?" : "Пока без статуса"))
                 .font(.system(.largeTitle, design: .serif, weight: .medium))
-                .lineLimit(type.isAccessibilitySize ? nil : 4)
+                .lineLimit(type >= .xLarge ? nil : 4)
                 .fixedSize(horizontal: false, vertical: true)
             if let status, !status.detailLine.isEmpty {
                 Text(status.detailLine).font(.subheadline)
-                    .lineLimit(type.isAccessibilitySize ? nil : 3)
+                    .lineLimit(type >= .xLarge ? nil : 3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if status?.hasPhoto == true {
@@ -173,9 +174,11 @@ struct TodayNearby: View {
                     AvatarFace(who: .me, size: 38).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Мой статус").font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(store.statusNow(.me)?.title ?? "Как вы сейчас?")
                             .font(.subheadline).foregroundStyle(pal.muted)
-                            .lineLimit(type.isAccessibilitySize ? nil : 2)
+                            .lineLimit(type >= .xLarge ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "pencil").foregroundStyle(pal.meText)
@@ -287,10 +290,11 @@ struct TodayNearby: View {
     private func row(_ symbol: String, _ title: String, _ detail: String, color: Color) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).font(.title3).foregroundStyle(color)
-                .frame(width: 30).accessibilityHidden(true)
+                .frame(minWidth: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline).foregroundStyle(pal.muted)
-                Text(detail).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.headline).lineLimit(type >= .xLarge ? nil : 3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
