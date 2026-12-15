@@ -612,6 +612,7 @@ struct GlassDock: View {
             .frame(height: height + 8)
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(dock.editing ? "Порядок разделов" : "Разделы")
         .animation(reduceMotion ? nil : Motion.spring, value: dock.editing)
         .onChange(of: tabs) { _, _ in
             if dock.editing { dock.edit(false, haptics: false) }

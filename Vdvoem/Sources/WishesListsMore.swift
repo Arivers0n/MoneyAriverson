@@ -396,6 +396,7 @@ private struct VDTilePlan {
 
 struct MoreView: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var type
     @State private var search = ""
     @FocusState private var searchFocused: Bool
@@ -429,6 +430,7 @@ struct MoreView: View {
     var body: some View {
         let entries = sections
         let pins = Set(store.bar)
+        let captions = VDTileCaptionColors(theme: ThemeDef.find(store.p.themeID), scheme: colorScheme)
         Screen {
             searchField
             if query.isEmpty {
@@ -447,7 +449,7 @@ struct MoreView: View {
                     ForEach(entries) { module in
                         let pinned = pins.contains(module)
                         NavigationLink { ModuleView(module: module) } label: {
-                            tile(module, pinned: pinned)
+                            tile(module, pinned: pinned, captions: captions)
                         }
                         .buttonStyle(PressStyle())
                         .accessibilityLabel(module.title)
@@ -546,7 +548,7 @@ struct MoreView: View {
         return parts.joined(separator: ". ")
     }
 
-    private func tile(_ module: Module, pinned: Bool) -> some View {
+    private func tile(_ module: Module, pinned: Bool, captions: VDTileCaptionColors) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 ArtIcon(symbol: module.icon, color: Color(hex: module.hex), size: 19)
@@ -570,11 +572,19 @@ struct MoreView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(tileSummary(module) ?? module.subtitle)
                 .font(.subheadline)
-                .foregroundStyle(Pal.ink)
+                .foregroundStyle(captions.ink)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Только под подписью: стекло, цвет и узор самой карточки остаются.
+                .background {
+                    RoundedRectangle(cornerRadius: Theme.r(5), style: .continuous)
+                        .fill(captions.card)
+                        .padding(.horizontal, -4)
+                        .allowsHitTesting(false)
+                }
+                .animation(nil, value: colorScheme)
         }
         .multilineTextAlignment(.leading)
         .padding(12)

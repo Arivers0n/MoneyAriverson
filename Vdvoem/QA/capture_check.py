@@ -88,30 +88,38 @@ def preview_command(stage,*args,**kwargs):
         # Attach only a fixed stage label; do not log simulator paths or output.
         raise subprocess.TimeoutExpired(stage,err.timeout) from None
 
-def shot(device, plan, target):
+def resolve_container(device):
+    data=Path(preview_command("container","xcrun","simctl","get_app_container",device,BUNDLE,"data",output=True,timeout=45).strip())
+    require(data.is_absolute() and data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
+    return data
+
+def shot(device, plan, target, container):
     route,theme,scheme=plan
     ticket=str(uuid.uuid4())
     args=["-demo",route,"-scheme",scheme,"-theme",theme,"-layout","nearby",
           "-AppleLanguages","(ru)","-AppleLocale","ru_RU","-previewTicket",ticket]
     preview_command("launch","xcrun","simctl","launch","--terminate-running-process",device,BUNDLE,*args,output=True,timeout=60)
-    data=Path(preview_command("container","xcrun","simctl","get_app_container",device,BUNDLE,"data",output=True,timeout=30).strip())
-    require(data.is_absolute() and data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
-    ready=data/"Library/Caches"/(ticket+".ready")
-    token="|".join((ticket,route,theme,scheme))
     try:
+        # Capture uses exactly one install per disposable simulator. Resolve once
+        # while it is idle, not repeatedly while SwiftUI is laying out a fixture.
+        if container[0] is None: container[0]=resolve_container(device)
+        data=container[0]
+        require(data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
+        ready=data/"Library/Caches"/(ticket+".ready")
+        token="|".join((ticket,route,theme,scheme))
         index=wait_marker(ready,token)
         preview_command("screenshot","xcrun","simctl","io",device,"screenshot","--type=png",target,output=True,timeout=12)
         wait_marker(ready,token,index,timeout=12)
     finally:
         preview_command("terminate","xcrun","simctl","terminate",device,BUNDLE,output=True,timeout=30)
 
-def confirmed_shot(device, plan, root):
+def confirmed_shot(device, plan, root, container):
     # Retry a cold simulator once, with a different process and ticket.
     # A bad token, invalid image, duplicate or wrong theme is never suppressed.
     for attempt in (1,2):
         target=root/(str(uuid.uuid4())+".png")
         try:
-            shot(device,plan,target)
+            shot(device,plan,target,container)
             return target
         except (RuntimeError, subprocess.TimeoutExpired) as err:
             transient = isinstance(err, subprocess.TimeoutExpired) or str(err) == "no confirmed foreground fixture"
@@ -140,7 +148,10 @@ def png(path,inspector):
     require(stats["width"]>=640 and stats["height"]>=900 and stats["variance"]>=45,"blank preview")
     return data,stats
 
-def package(frames,revision):
+STATUS_PLAN=("status","lagoon","dark")
+STATUS_SIZE={"phone":(750,1334),"pad":(1668,2420)}
+
+def package(frames,revision,diagnostics=()):
     require(1<=len(frames)<=sum(map(len, PLAN.values())),"missing previews")
     out=io.BytesIO()
     seen=set()
@@ -160,35 +171,60 @@ def package(frames,revision):
                              width=stats["width"], height=stats["height"], sha256=digest))
             z.writestr(name,data)
         z.writestr("manifest.json",json.dumps(dict(version=1,source=revision,synthetic=True,frames=rows),sort_keys=True))
+        status_rows=[]
+        families=set()
+        core_bytes=sum(len(row[2]) for row in frames)
+        for family,data,stats in diagnostics:
+            require(family in STATUS_SIZE and family not in families,"unexpected diagnostic family")
+            require((stats["width"],stats["height"])==STATUS_SIZE[family],"mismatched diagnostic device")
+            families.add(family)
+            # Old owner-side decrypt tools support packets below 30 MiB.
+            if core_bytes+len(data)>26*1024*1024: continue
+            core_bytes+=len(data)
+            name=f"diagnostics/{family}-status.png"
+            status_rows.append(dict(family=family,file=name,width=stats["width"],
+                                    height=stats["height"],bytes=len(data),sha256=hashlib.sha256(data).hexdigest()))
+            z.writestr(name,data)
+        if status_rows:
+            z.writestr("diagnostics/manifest.json",json.dumps(dict(version=1,kind="status-diagnostic",
+                      source=revision,source_sha256=os.environ.get("VERIFIED_DEVICE_SOURCE"),
+                      synthetic=True,route="status",theme="lagoon",scheme="dark",content_size="large",
+                      frames=status_rows),sort_keys=True))
     return out.getvalue()
 
-def pack(frames,output):
+def pack(frames,output,diagnostics=()):
     commit=os.environ.get("GITHUB_SHA","local")
     require(commit=="local" or (len(commit)==40 and all(c in "0123456789abcdef" for c in commit)), "revision format")
-    payload=package(frames,commit)
+    payload=package(frames,commit,diagnostics)
     subprocess.run(["node",QA/"seal.cjs",output],env=gate.ENV,input=payload,stdout=subprocess.DEVNULL,
                    check=True,timeout=60)
     print("Encrypted simulator previews:",len(frames))
 
 def capture(app,root,inspector,output):
     frames=[]
+    diagnostics=[]
     errors=0
     inventory=list(gate.devices())
     require({v[0] for v in inventory}=={"phone","pad"},"missing family")
     try:
         for family,runtime,options in inventory:
-            # Prefer a device with the same screen class as a current Pro Max for previews.
-            if family=="phone":
-                options=sorted(options,key=lambda pair:0 if "Pro Max" in pair[1] else 1)
+            # Use the same device preference as the UI audit for visual diagnosis.
             udid=gate.create_device(family,runtime,options)
             try:
                 run("xcrun","simctl","boot",udid)
                 run("xcrun","simctl","bootstatus",udid,"-b",timeout=420)
                 run("xcrun","simctl","ui",udid,"content_size","large")
                 run("xcrun","simctl","install",udid,app)
+                container=[None]
+                try:
+                    container[0]=resolve_container(udid)
+                except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
+                    # Some runtimes do not expose the container until first launch;
+                    # keep the strict post-launch proof and bounded retry in that case.
+                    print("Preview container will be checked on first launch",family)
                 for n,plan in enumerate(PLAN[family],1):
                     try:
-                        target=confirmed_shot(udid,plan,root)
+                        target=confirmed_shot(udid,plan,root,container)
                         data,stats=png(target,inspector)
                         require(not any(data==x[2] for x in frames),"repeat")
                         frames.append((family,n,data,stats))
@@ -197,11 +233,21 @@ def capture(app,root,inspector,output):
                         errors+=1
                         detail=preview_failure(err)
                         print("Preview failed",family,n,detail)
+                try:
+                    target=confirmed_shot(udid,STATUS_PLAN,root,container)
+                    data,stats=png(target,inspector)
+                    if (stats["width"],stats["height"])==STATUS_SIZE[family]:
+                        diagnostics.append((family,data,stats))
+                        print("Diagnostic frame verified",family,"status")
+                    else:
+                        print("Diagnostic frame omitted",family,"different-device-size")
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as err:
+                    print("Diagnostic frame unavailable",family,preview_failure(err))
             finally:
                 subprocess.run(["xcrun","simctl","shutdown",udid],env=gate.ENV,check=False,timeout=90)
                 run("xcrun","simctl","delete",udid)
     finally:
-        if frames: pack(frames,output)
+        if frames: pack(frames,output,diagnostics)
     require(not errors and len(frames)==sum(map(len, PLAN.values())),"incomplete simulator preview set")
 
 def main():

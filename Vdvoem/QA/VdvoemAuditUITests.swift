@@ -425,6 +425,59 @@ final class VdvoemAuditUITests: XCTestCase {
         XCTAssertTrue(named("История", in: app).waitForExistence(timeout: 4), "VDQA:jar:clear")
     }
 
+    // Diagnostic only. Do not query another hierarchy during the audit, print
+    // element text, or pass through an identifier. A container with page + tab
+    // descendants is different from an empty overlay with the same frame.
+    @MainActor private func probeContainer(_ node: any XCUIElementSnapshot) {
+        let role: String
+        switch node.elementType {
+        case .application: role = "app"
+        case .window: role = "window"
+        case .group: role = "group"
+        case .scrollView: role = "scroll"
+        case .navigationBar: role = "navigation"
+        case .tabBar: role = "tabs"
+        case .toolbar: role = "toolbar"
+        case .statusBar: role = "statusbar"
+        case .other: role = "other"
+        default: role = "unmapped"
+        }
+        var pending = Array(node.children.prefix(96))
+        var count = 0
+        var tabs = false, page = false, button = false
+        while let child = pending.popLast() {
+            count += 1
+            if child.identifier.hasPrefix("tab.") { tabs = true }
+            if child.identifier.hasPrefix("nearby.") { page = true }
+            if child.elementType == .button { button = true }
+            if tabs && page { break }
+            let available = 96 - count - pending.count
+            if available > 0 { pending.append(contentsOf: child.children.prefix(available)) }
+        }
+        let tree: String
+        if tabs && page { tree = "workspace" }
+        else if tabs { tree = "tabs" }
+        else if page { tree = "page" }
+        else if button { tree = "controls" }
+        else { tree = count == 0 ? "leaf" : "nested" }
+        let probe = "[VDPROBE:today-root:label:\(role):\(tree)]"
+        XCTContext.runActivity(named: probe) { _ in print(probe) }
+    }
+
+    // Some Apple contrast findings have no associated accessibility element.
+    // Classify only the framework's broad wording, never emit the description.
+    @MainActor private func probeMissingContrast(_ issue: XCUIAccessibilityAuditIssue, screen: String) {
+        guard screen == "tasks" || screen == "today-root" || screen == "status" else { return }
+        let detail = String(issue.detailedDescription.prefix(2048)).lowercased()
+        let subject: String
+        if detail.contains("icon") || detail.contains("symbol") || detail.contains("значок") { subject = "symbol" }
+        else if detail.contains("image") || detail.contains("graphic") || detail.contains("изображ") { subject = "graphic" }
+        else if detail.contains("text") || detail.contains("текст") { subject = "text" }
+        else { subject = "unspecified" }
+        let probe = "[VDPROBE:\(screen):contrast:missing:\(subject)]"
+        XCTContext.runActivity(named: probe) { _ in print(probe) }
+    }
+
     // Never log a label, value, description, arbitrary identifier or screenshot.
     // Map stable fixture controls to a closed vocabulary and locate the rest by
     // role and rounded frame in screen points. A missing element is legitimate.
@@ -441,8 +494,12 @@ final class VdvoemAuditUITests: XCTestCase {
         default: kind = "other"
         }
         let prefix = "[VDAX:\(screen):\(kind):"
-        guard let element = issue.element else { return prefix + "none]" }
+        guard let element = issue.element else {
+            if kind == "contrast" { probeMissingContrast(issue, screen: screen) }
+            return prefix + "none]"
+        }
         guard let node = try? element.snapshot() else { return prefix + "unresolved]" }
+        if screen == "today-root" && kind == "label" { probeContainer(node) }
         let role: String
         switch node.elementType {
         case .button: role = "button"

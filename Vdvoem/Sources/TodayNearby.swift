@@ -256,36 +256,46 @@ struct TodayNearby: View {
     }
 
     private var upNext: some View {
-        // Materialize the agenda as it enters the scroll view. Its rows remain
-        // regular controls with their actions, labels and stable identifiers.
-        LazyVStack(alignment: .leading, spacing: 12) {
-            Text("Впереди").font(.title2.bold()).foregroundStyle(pal.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            if active.contains(.calendar) {
-                Button { meeting = true } label: {
-                    row("calendar", "Встреча", meetingLine, color: pal.partnerText)
-                }
-                .accessibilityIdentifier("nearby.meeting")
+        Group {
+            // A type-size change can move the side column below the first screen.
+            // Keep its controls mounted on tablet-width windows throughout that
+            // reflow. Use width, not "wide", so the text-size change never swaps
+            // the stack and VoiceOver can keep its focused row.
+            if width >= 640 {
+                VStack(alignment: .leading, spacing: 12) { agendaRows }
+            } else {
+                LazyVStack(alignment: .leading, spacing: 12) { agendaRows }
             }
-            if active.contains(.chat), !showConnect, let message = store.lastPartnerMessage {
-                NavigationLink { ModuleView(module: .chat) } label: {
-                    row("bubble.left", store.name(.partner) + " · " + message.date.agoText,
-                        preview(message), color: pal.meText)
-                }
-            }
-            if active.contains(.tasks) { taskPanel }
-            if active.contains(.mood) {
-                NavigationLink { ModuleView(module: .mood) } label: {
-                    row("face.smiling", "Настроение", moodLine, color: pal.partnerText)
-                }
-            }
-            NavigationLink { SleepView() } label: {
-                row("moon.stars", "Сон", store.sleepLine, color: pal.meText)
-            }
-            .accessibilityIdentifier("nearby.sleep")
         }
         .buttonStyle(PressStyle())
+    }
+
+    @ViewBuilder private var agendaRows: some View {
+        Text("Впереди").font(.title2.bold()).foregroundStyle(pal.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        if active.contains(.calendar) {
+            Button { meeting = true } label: {
+                row("calendar", "Встреча", meetingLine, color: pal.partnerText)
+            }
+            .accessibilityIdentifier("nearby.meeting")
+        }
+        if active.contains(.chat), !showConnect, let message = store.lastPartnerMessage {
+            NavigationLink { ModuleView(module: .chat) } label: {
+                row("bubble.left", store.name(.partner) + " · " + message.date.agoText,
+                    preview(message), color: pal.meText)
+            }
+        }
+        if active.contains(.tasks) { taskPanel }
+        if active.contains(.mood) {
+            NavigationLink { ModuleView(module: .mood) } label: {
+                row("face.smiling", "Настроение", moodLine, color: pal.partnerText)
+            }
+        }
+        NavigationLink { SleepView() } label: {
+            row("moon.stars", "Сон", store.sleepLine, color: pal.meText)
+        }
+        .accessibilityIdentifier("nearby.sleep")
     }
 
     private var meetingLine: String {
@@ -332,8 +342,11 @@ struct TodayNearby: View {
             NavigationLink { ModuleView(module: .tasks) } label: {
                 HStack(spacing: 8) {
                     Text("Наши дела").font(.headline)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Text(String(tasks.count)).font(.subheadline.monospacedDigit())
+                        .fixedSize()
                         .foregroundStyle(pal.muted)
                     Image(systemName: "chevron.right").font(.footnote)
                         .foregroundStyle(pal.muted).accessibilityHidden(true)

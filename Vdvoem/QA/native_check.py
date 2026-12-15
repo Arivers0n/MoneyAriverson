@@ -405,12 +405,32 @@ def collect_ax(markers,text,expected):
         if "," in detail and any(abs(int(n))>8192 for n in detail.rsplit(":",1)[1].split(",")): continue
         markers.add((test,kind,detail))
 
+# Separate allowlist: diagnostic tokens can never satisfy a required VDAX
+# marker or affect the pass/fail decision. At most four rows per shard.
+AX_PROBE = re.compile(
+    r"\[VDPROBE:(today-root:label:(?:app|window|group|scroll|navigation|tabs|toolbar|statusbar|other|unmapped):"
+    r"(?:workspace|tabs|page|controls|leaf|nested)|(?:tasks|today-root|status):contrast:missing:"
+    r"(?:symbol|graphic|text|unspecified))\]")
+
+def collect_probes(probes,text,expected):
+    for token in AX_PROBE.findall(text):
+        screen,kind,role,shape=token.split(":")
+        test=AX_TESTS[screen]
+        if test in expected:
+            probes.setdefault((test,kind),(role,shape))
+
+def report_probes(probes,suffix):
+    for (test,kind),(role,shape) in sorted(probes.items()):
+        print("XCPROBE",suffix,test,kind,role,shape)
+
 def trace_console(log,suffix,expected):
     log.seek(0)
     ax=set()
     play={}
     modules={}
+    probes={}
     for line in iter(lambda:log.readline(65536),b""):
+        if b"[VDPROBE:" in line: collect_probes(probes,line.decode("utf-8","replace"),expected)
         if b"[VDAX:" in line: collect_ax(ax,line.decode("utf-8","replace"),expected)
         if b"testModule" in line:
             for token,event in MODULE_MARKER.findall(line):
@@ -422,6 +442,8 @@ def trace_console(log,suffix,expected):
             if name in expected: play[name]=token.decode("ascii")
     for name in sorted(play): print("XCSTAGE",suffix,name,play[name])
     for name in modules: print("XCSTAGE",suffix,name,modules[name])
+    covered={test for test,kind,detail in ax}
+    report_probes({k:v for k,v in probes.items() if k[0] in covered},suffix)
     return ax
 
 def report_result(path,suffix,expected,markers=None):
@@ -467,7 +489,11 @@ def report_result(path,suffix,expected,markers=None):
         if not any(row[0]==name for row in markers):
             ident=identifiers.get(name,"VdvoemAuditUITests/"+name+"()")
             activities=read_result(path,"activities","--test-id",ident)
-            collect_ax(markers,json.dumps(activities,ensure_ascii=True),(name,))
+            trace=json.dumps(activities,ensure_ascii=True)
+            collect_ax(markers,trace,(name,))
+            probes={}
+            collect_probes(probes,trace,(name,))
+            report_probes(probes,suffix)
         if not any(row[0]==name for row in markers):
             print("XCAX",suffix,name,"no-marker")
     for name,kind,detail in sorted(markers):

@@ -219,8 +219,8 @@ struct TodayStyleHeader: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Text(subtitle)
-                .font(style.bigTitle ? .subheadline : .headline)
-                .foregroundStyle(style.bigTitle ? pal.muted : pal.ink)
+                .font(style == .nearby ? .subheadline.weight(.medium) : (style.bigTitle ? .subheadline : .headline))
+                .foregroundStyle(style == .nearby ? pal.ink2 : (style.bigTitle ? pal.muted : pal.ink))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

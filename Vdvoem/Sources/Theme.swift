@@ -343,6 +343,21 @@ struct AppearanceChoiceStyle: ViewModifier {
     }
 }
 
+/// У мелких подписей один источник режима для текста и непрозрачного фона.
+/// Выбор выделяется полем темы, обводкой и галочкой, без инверсии букв.
+struct VDTileCaptionColors {
+    let ink: Color
+    let card: Color
+    let field: Color
+
+    init(theme: ThemeDef, scheme: ColorScheme) {
+        let dark = scheme == .dark
+        ink = dark ? .white : .black
+        card = Color(hex: dark ? theme.cardD : theme.cardL)
+        field = Color(hex: dark ? theme.fieldD : theme.fieldL)
+    }
+}
+
 struct AppearanceView: View {
     @EnvironmentObject var store: Store
     @State private var iconError: String?
@@ -659,9 +674,10 @@ struct AppearanceView: View {
                 .scrollTargetBehavior(.viewAligned)
             } else {
                 scopeNote("Изменятся фон и карточки", "Цвета пары сохранятся")
+                let captions = VDTileCaptionColors(theme: ThemeDef.find(store.p.themeID), scheme: colorScheme)
                 VDAdaptiveTiles(minimum: max(95, paletteWidth), singleColumn: type.isAccessibilitySize,
                                 columnLimit: 6) {
-                    ForEach(ThemeDef.all) { t in themeTile(t) }
+                    ForEach(ThemeDef.all) { t in themeTile(t, captions: captions) }
                 }
             }
             Picker("Режим", selection: $store.data.profile.theme) {
@@ -691,7 +707,7 @@ struct AppearanceView: View {
         store.applySelection(after)
     }
 
-    private func themeTile(_ t: ThemeDef) -> some View {
+    private func themeTile(_ t: ThemeDef, captions: VDTileCaptionColors) -> some View {
         let on = store.p.themeID == t.id
         let layout = type.isAccessibilitySize
             ? AnyLayout(HStackLayout(spacing: 10))
@@ -703,13 +719,15 @@ struct AppearanceView: View {
                 themeSample(t, selected: on)
                 Text(t.title)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(on ? Pal.card : Pal.ink)
+                    .foregroundStyle(captions.ink)
                     .lineLimit(nil).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 5)
                     .frame(maxWidth: .infinity)
-                    .background(on ? Pal.ink : Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous))
+                    .background(on ? captions.field : captions.card,
+                                in: RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous))
+                    .animation(nil, value: colorScheme)
                     .animation(nil, value: on)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
