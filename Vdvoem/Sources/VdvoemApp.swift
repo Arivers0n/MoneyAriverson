@@ -102,6 +102,18 @@ private struct VDTabStack: View {
     }
 }
 
+/// Prevent system scroll-edge material behind the floating capsule.
+private struct VDFloatingDockEdges: ViewModifier {
+    let dockVisible: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(dockVisible, for: .bottom)
+        } else {
+            content
+        }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var store: Store
     @StateObject private var dock = DockState()
@@ -113,7 +125,6 @@ struct RootView: View {
     @EnvironmentObject private var links: VDLinkQueue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var opaque
     @State private var requested: Module?
 
     private var tabs: [AppTab] {
@@ -122,7 +133,8 @@ struct RootView: View {
     }
     private var current: String {
         // Сразу показываем «Сегодня» и не запускаем на один кадр соседнюю вкладку.
-        let target = selected.isEmpty ? Module.today.rawValue : selected
+        let initial = Demo.screen == "more-root" ? "more" : Module.today.rawValue
+        let target = selected.isEmpty ? initial : selected
         let available = tabs
         return available.contains { $0.id == target } ? target : (available.first?.id ?? "more")
     }
@@ -170,22 +182,21 @@ struct RootView: View {
                                        height: frame.height + safe.top + safe.bottom)
             let rail = proxy.size.width >= 760 && !type.isAccessibilitySize
             let showDock = !rail && !typing && !dock.hidden
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    if rail {
-                        VDSidebar(tabs: tabs, selected: selection, expanded: proxy.size.width >= 940)
-                    }
-                    // Fade scroll content, not the NavigationStack host or its background.
-                    pages(backdropFrame: backdropFrame)
-                        .environment(\.vdTodayDockFade, showDock && !opaque && !type.isAccessibilitySize)
+            HStack(spacing: 0) {
+                if rail {
+                    VDSidebar(tabs: tabs, selected: selection, expanded: proxy.size.width >= 940)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                pages(backdropFrame: backdropFrame)
+                    .modifier(VDFloatingDockEdges(dockVisible: showDock))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Measure actual dock height without ending the page viewport or
+            // painting any full-width surface behind the capsule.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showDock {
-                    // Reserve real space for the dock without painting a separate footer.
                     GlassDock(tabs: tabs, selected: selection)
                         .frame(maxWidth: 580)
                         .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity)
                 }
             }
             .background(backdrop)

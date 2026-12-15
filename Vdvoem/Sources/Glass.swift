@@ -244,9 +244,10 @@ extension View {
 
 /// Мягкий верхний край на iOS 26: содержимое уходит под шапку плавно, без полосы с резкой границей.
 struct SoftTopEdge: ViewModifier {
+    var hardTopEdge = true
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden(true, for: .bottom).scrollEdgeEffectStyle(.hard, for: .top)
+            content.scrollEdgeEffectHidden(true, for: .bottom).scrollEdgeEffectStyle(hardTopEdge ? .hard : .soft, for: .top)
         } else {
             content
         }

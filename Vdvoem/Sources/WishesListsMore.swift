@@ -431,7 +431,7 @@ struct MoreView: View {
         let entries = sections
         let pins = Set(store.bar)
         let captions = VDTileCaptionColors(theme: ThemeDef.find(store.p.themeID), scheme: colorScheme)
-        Screen {
+        Screen(hardTopEdge: false) {
             searchField
             if query.isEmpty {
                 tools
@@ -460,8 +460,8 @@ struct MoreView: View {
             }
         }
         .navigationTitle("Ещё")
-        .toolbarBackground(Pal.bg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         .pairToolbar()
     }

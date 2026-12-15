@@ -127,7 +127,7 @@ struct DemoRoot: View {
         switch Demo.screen ?? "root" {
         case "root": RootView()
         // «Сегодня» вместе с доком и фоном под ним — как в настоящем приложении.
-        case "today-root": RootView()
+        case "today-root", "more-root": RootView()
         case "appearance": NavigationStack { AppearanceView() }
         case "more": NavigationStack { MoreView().navigationTitle("Ещё") }
         case "chat": NavigationStack { ModuleView(module: .chat) }

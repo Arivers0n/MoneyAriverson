@@ -175,6 +175,7 @@ struct ScopePill: View {
 }
 
 struct Screen<Content: View>: View {
+    var hardTopEdge = true
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
@@ -185,7 +186,7 @@ struct Screen<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .dockScroll()
-        .modifier(SoftTopEdge())
+        .modifier(SoftTopEdge(hardTopEdge: hardTopEdge))
         .background(ThemeBackground())
     }
 }

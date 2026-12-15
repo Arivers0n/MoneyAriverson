@@ -11,7 +11,7 @@ permissions:
 jobs:
   device:
     if: github.repository == 'Arivers0n/MoneyAriverson'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       GIT_TERMINAL_PROMPT: '0'
@@ -102,6 +102,7 @@ jobs:
           sparse-checkout: |
             /Vdvoem/
       - name: Validate source and prepare the pinned project generator
+        id: prepare
         shell: bash
         run: |
           set -euo pipefail
@@ -128,7 +129,28 @@ jobs:
           ditto -x -k vd-generator.zip vd-generator
           chmod u+x vd-generator/xcodegen/bin/xcodegen
           echo "$RUNNER_TEMP/vd-generator/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Capture the verified candidate on independent iPhone and iPad simulators
+        if: matrix.family == 'pad'
+        id: previews
+        shell: bash
+        env:
+          VERIFIED_DEVICE_SOURCE: ${{ needs.device.outputs.source }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python3 Vdvoem/QA/capture_check.py Vdvoem "$RUNNER_TEMP/preview.sealed.json"
+          test -z "$(git status --porcelain -- Vdvoem)"
+      - name: Upload encrypted envelope only
+        if: always() && !cancelled() && matrix.family == 'pad' && (steps.previews.outcome == 'success' || steps.previews.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vd-encrypted-preview-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/preview.sealed.json
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
       - name: Run isolated UI regressions independently from preview collection
+        if: always() && !cancelled() && steps.prepare.outcome == 'success'
         id: ui
         shell: bash
         env:
@@ -151,23 +173,3 @@ jobs:
           set -euo pipefail
           python3 Vdvoem/QA/native_check.py Vdvoem --family "$SIM_FAMILY" --diagnose-today-dial
           test -z "$(git status --porcelain -- Vdvoem)"
-      - name: Capture the verified candidate on independent iPhone and iPad simulators
-        if: always() && !cancelled() && matrix.family == 'pad' && (steps.ui.outcome == 'success' || steps.ui.outcome == 'failure')
-        id: previews
-        shell: bash
-        env:
-          VERIFIED_DEVICE_SOURCE: ${{ needs.device.outputs.source }}
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          set -euo pipefail
-          python3 Vdvoem/QA/capture_check.py Vdvoem "$RUNNER_TEMP/preview.sealed.json"
-          test -z "$(git status --porcelain -- Vdvoem)"
-      - name: Upload encrypted envelope only
-        if: always() && !cancelled() && matrix.family == 'pad' && (steps.previews.outcome == 'success' || steps.previews.outcome == 'failure')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vd-encrypted-preview-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/preview.sealed.json
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0

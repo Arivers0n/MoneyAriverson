@@ -33,71 +33,22 @@ private struct VDTodayBackdropKey: EnvironmentKey {
     static let defaultValue: CGRect? = nil
 }
 
-private struct VDTodayDockFadeKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
-    var vdTodayDockFade: Bool {
-        get { self[VDTodayDockFadeKey.self] }
-        set { self[VDTodayDockFadeKey.self] = newValue }
-    }
     var vdTodayBackdrop: CGRect? {
         get { self[VDTodayBackdropKey.self] }
         set { self[VDTodayBackdropKey.self] = newValue }
     }
 }
 
-/// Fade only the edge of moving content, without drawing a second header background.
-private struct VDTodayScrollFade: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var scrolled = false
-    @State private var scrolling = false
-    var enabled: Bool
-    var dockFade: Bool
-    var nativeEdges: Bool
-
+/// Keep the native top transition without drawing or clipping a second edge at the dock.
+private struct VDTodayScrollEdges: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
-        if nativeEdges {
-            // The dock already has its own layout space. Let the scroll view
-            // clip and scroll its own text rather than masking the whole page.
-            if #available(iOS 26.0, *) {
-                content
-                    .scrollEdgeEffectHidden(true, for: .bottom)
-                    .scrollEdgeEffectStyle(.soft, for: .top)
-                    .clipped()
-            } else {
-                content.clipped()
-            }
-        } else if #available(iOS 18.0, *) {
+        if #available(iOS 26.0, *) {
             content
-                .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 6 }) { _, next in
-                    scrolled = next
-                }
-                .onScrollPhaseChange { _, phase in
-                    scrolling = phase.isScrolling
-                }
-                .mask {
-                    // Do not dim resting text, or paint a separate backdrop behind the dock.
-                    let fading = scrolling && !opaque && !reduced
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                            .frame(height: fading && scrolled && enabled ? 20 : 0)
-                        Rectangle().fill(.black)
-                        LinearGradient(stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black.opacity(0.82), location: 0.30),
-                            .init(color: .black.opacity(0.26), location: 0.75),
-                            .init(color: .clear, location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
-                        .frame(height: fading && dockFade ? 18 : 0)
-                    }
-                    .animation(reduced ? nil : .easeOut(duration: 0.16), value: scrolled)
-                    .animation(reduced ? nil : .easeOut(duration: 0.16), value: scrolling)
-                }
+                .scrollEdgeEffectHidden(true, for: .bottom)
+                .scrollEdgeEffectStyle(.soft, for: .top)
         } else {
-            content.clipped()
+            content
         }
     }
 }
@@ -116,7 +67,6 @@ struct TodayView: View {
     @Environment(\.screenActive) private var active
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vdTodayBackdrop) private var rootBackdrop
-    @Environment(\.vdTodayDockFade) private var dockFade
 
     /// Вид экрана: выбирается в «Оформлении»; для скриншотов в CI — аргументом `-layout <имя>`.
     private var style: TodayStyle {
@@ -215,8 +165,7 @@ struct TodayView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .dockScroll()
-        .modifier(VDTodayScrollFade(enabled: type < .xxLarge, dockFade: dockFade && type < .xxLarge,
-                                    nativeEdges: st == .nearby))
+        .modifier(VDTodayScrollEdges())
         .navigationTitle(st == .nearby && rootBackdrop != nil ? "Сегодня" : "")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showStatus) { StatusSheet().environmentObject(store) }

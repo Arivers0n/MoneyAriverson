@@ -27,6 +27,8 @@ PLAN = {
         ("game-checkers", "lagoon", "dark"),
         ("mood-empty", "lagoon", "light"),
         ("mood-filled", "lagoon", "dark"),
+        ("more-root", "lagoon", "light"),
+        ("more-root", "lagoon", "dark"),
     ),
     "pad": (
         ("today-root", "lagoon", "light"),
@@ -35,6 +37,7 @@ PLAN = {
         ("game-checkers", "lagoon", "dark"),
         ("mood-empty", "lagoon", "light"),
         ("mood-filled", "lagoon", "dark"),
+        ("more-root", "lagoon", "light"),
     ),
 }
 MARKER = r'''        .task(id: ready) { @MainActor in

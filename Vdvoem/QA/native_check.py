@@ -529,7 +529,7 @@ def trace_console(log,suffix,expected):
     return ax,entries
 
 def report_result(path,suffix,expected,markers=None,entries=None):
-    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|focus|dial-(?:baseline|no-dial)|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
+    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|focus|visual-focus|dial-(?:baseline|no-dial)|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
             "unknown simulated profile")
     summary=read_result(path,"summary",suffix=suffix)
     def count(k):
@@ -671,6 +671,7 @@ def run_shard(project,common,results,suffix,expected,limit):
     complete=report_result(bundle,suffix,expected,markers,entries)
     return ok and complete
 
+VISUAL_REGRESSIONS = ("testDockKeepsLastCardReachable", "testAccessibilityMore")
 FOCUSED_AX = {
     "phone": ("testAccessibilityToday", "testAccessibilityStatus"),
     "pad": ("testAccessibilityToday", "testAccessibilityStatus", "testAccessibilityTasks"),
@@ -709,12 +710,15 @@ def simulator_tests(project,derived,results,selected="both",focused_first=False,
                 continue # Never run the full gate against a diagnostic binary.
             if focused_first:
                 run("xcrun","simctl","ui",udid,"content_size","large")
+                visual_ok=run_shard(project,common,results,family+"-large-visual-focus",VISUAL_REGRESSIONS,300)
                 print("FOCUSED AX",family,len(FOCUSED_AX[family]))
-                if not run_shard(project,common,results,family+"-large-focus",FOCUSED_AX[family],300):
-                    failed.append(family+"-focused-accessibility")
-                    print("FAIL focused AX; full family verification was not run",family)
+                ax_ok=run_shard(project,common,results,family+"-large-focus",FOCUSED_AX[family],300)
+                if not visual_ok: failed.append(family+"-focused-visual")
+                if not ax_ok: failed.append(family+"-focused-accessibility")
+                if not (visual_ok and ax_ok):
+                    print("FAIL focused regressions; full family verification was not run",family)
                     continue
-                print("PASS focused AX; starting full family verification",family)
+                print("PASS focused regressions; starting full family verification",family)
             for size in ("large","accessibility-extra-large"):
                 run("xcrun","simctl","ui",udid,"content_size",size)
                 profile=family+"-"+size
