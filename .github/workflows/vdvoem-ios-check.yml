@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    if: github.repository == 'Arivers0n/MoneyAriverson' && github.run_attempt == '1'
+    if: github.repository == 'Arivers0n/MoneyAriverson'
     runs-on: macos-15
     timeout-minutes: 150
     env:
@@ -68,7 +68,7 @@ jobs:
         if: steps.native.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vd-owner-encrypted-ipa
+          name: vd-owner-encrypted-ipa-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/vd-ipa.sealed.json
           retention-days: 1
           if-no-files-found: error
@@ -87,7 +87,7 @@ jobs:
         if: always() && !cancelled() && (steps.previews.outcome == 'success' || steps.previews.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vd-encrypted-preview
+          name: vd-encrypted-preview-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/preview.sealed.json
           retention-days: 1
           if-no-files-found: error
