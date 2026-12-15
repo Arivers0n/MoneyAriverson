@@ -81,22 +81,29 @@ def wait_marker(path, token, last=0, timeout=48):
         time.sleep(0.12)
     raise RuntimeError("no confirmed foreground fixture")
 
+def preview_command(stage,*args,**kwargs):
+    try:
+        return run(*args,**kwargs)
+    except subprocess.TimeoutExpired as err:
+        # Attach only a fixed stage label; do not log simulator paths or output.
+        raise subprocess.TimeoutExpired(stage,err.timeout) from None
+
 def shot(device, plan, target):
     route,theme,scheme=plan
     ticket=str(uuid.uuid4())
     args=["-demo",route,"-scheme",scheme,"-theme",theme,"-layout","nearby",
           "-AppleLanguages","(ru)","-AppleLocale","ru_RU","-previewTicket",ticket]
-    run("xcrun","simctl","launch","--terminate-running-process",device,BUNDLE,*args,output=True,timeout=60)
-    data=Path(run("xcrun","simctl","get_app_container",device,BUNDLE,"data",output=True).strip())
+    preview_command("launch","xcrun","simctl","launch","--terminate-running-process",device,BUNDLE,*args,output=True,timeout=60)
+    data=Path(preview_command("container","xcrun","simctl","get_app_container",device,BUNDLE,"data",output=True,timeout=30).strip())
     require(data.is_absolute() and data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
     ready=data/"Library/Caches"/(ticket+".ready")
     token="|".join((ticket,route,theme,scheme))
     try:
         index=wait_marker(ready,token)
-        run("xcrun","simctl","io",device,"screenshot","--type=png",target,output=True,timeout=12)
+        preview_command("screenshot","xcrun","simctl","io",device,"screenshot","--type=png",target,output=True,timeout=12)
         wait_marker(ready,token,index,timeout=12)
     finally:
-        run("xcrun","simctl","terminate",device,BUNDLE,output=True,timeout=30)
+        preview_command("terminate","xcrun","simctl","terminate",device,BUNDLE,output=True,timeout=30)
 
 def confirmed_shot(device, plan, root):
     # Retry a cold simulator once, with a different process and ticket.
@@ -109,9 +116,18 @@ def confirmed_shot(device, plan, root):
         except (RuntimeError, subprocess.TimeoutExpired) as err:
             transient = isinstance(err, subprocess.TimeoutExpired) or str(err) == "no confirmed foreground fixture"
             if attempt != 1 or not transient: raise
-            print("Simulator preview timed out; retrying once with a fresh process")
-            run("xcrun","simctl","bootstatus",device,"-b",timeout=120)
+            print("Simulator preview timed out", preview_failure(err), "retrying once")
+            preview_command("retry-boot","xcrun","simctl","bootstatus",device,"-b",timeout=120)
     raise RuntimeError("no confirmed foreground fixture")
+
+def preview_failure(err):
+    if isinstance(err,subprocess.TimeoutExpired):
+        allowed={"launch","container","screenshot","release","terminate","retry-boot"}
+        return "timeout-"+(err.cmd if isinstance(err.cmd,str) and err.cmd in allowed else "other")
+    if isinstance(err,RuntimeError) and str(err)=="no confirmed foreground fixture":
+        return "foreground-marker"
+    return type(err).__name__
+
 
 def png(path,inspector):
     require(path.is_file() and not path.is_symlink() and 2048<path.stat().st_size<=12*1024*1024,
@@ -179,7 +195,7 @@ def capture(app,root,inspector,output):
                         print("Verified",family,n,stats["width"],stats["height"])
                     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as err:
                         errors+=1
-                        detail=str(err) if isinstance(err, RuntimeError) else type(err).__name__
+                        detail=preview_failure(err)
                         print("Preview failed",family,n,detail)
             finally:
                 subprocess.run(["xcrun","simctl","shutdown",udid],env=gate.ENV,check=False,timeout=90)

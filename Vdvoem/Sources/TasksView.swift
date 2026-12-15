@@ -87,7 +87,8 @@ struct TasksView: View {
     private func group(_ title: String, _ items: [TaskItem], _ who: Who?) -> some View {
         if !items.isEmpty {
             HStack(spacing: 8) {
-                Circle().fill(store.color(who)).frame(width: 9, height: 9)
+                Circle().fill(who == nil ? Pal.muted : (who == .me ? Pal.meText : Pal.partnerText))
+                    .frame(width: 9, height: 9)
                     .accessibilityHidden(true)
                 Text(title).font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -149,7 +150,7 @@ struct TaskRow: View {
                 store.tap()
             }
         } label: {
-            DrawnCheck(done: t.done, color: store.color(t.owner ?? .me), size: 26)
+            DrawnCheck(done: t.done, color: t.owner == .partner ? Pal.partnerText : Pal.meText, size: 26)
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

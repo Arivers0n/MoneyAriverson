@@ -56,9 +56,21 @@ private struct VDTodayScrollFade: ViewModifier {
     @State private var scrolling = false
     var enabled: Bool
     var dockFade: Bool
+    var nativeEdges: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if nativeEdges {
+            // The dock already has its own layout space. Let the scroll view
+            // clip and scroll its own text rather than masking the whole page.
+            if #available(iOS 26.0, *) {
+                content
+                    .scrollEdgeEffectHidden(true, for: .bottom)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
+                    .clipped()
+            } else {
+                content.clipped()
+            }
+        } else if #available(iOS 18.0, *) {
             content
                 .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 6 }) { _, next in
                     scrolled = next
@@ -203,8 +215,9 @@ struct TodayView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .dockScroll()
-        .modifier(VDTodayScrollFade(enabled: type < .xxLarge, dockFade: dockFade && type < .xxLarge))
-        .navigationTitle("")
+        .modifier(VDTodayScrollFade(enabled: type < .xxLarge, dockFade: dockFade && type < .xxLarge,
+                                    nativeEdges: st == .nearby))
+        .navigationTitle(st == .nearby && rootBackdrop != nil ? "Сегодня" : "")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showStatus) { StatusSheet().environmentObject(store) }
         .onAppear {
@@ -651,6 +664,7 @@ private struct VDStatusColumns {
 /// Свой статус или готовый, с эмодзи, подписью и фото. Держится, пока его не сменят.
 struct StatusSheet: View {
     @EnvironmentObject var store: Store
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo: .title2) private var emojiSide: CGFloat = 52
@@ -889,33 +903,47 @@ struct StatusSheet: View {
 
     private func presetTile(_ k: StatusKind) -> some View {
         let on = picked?.id == k.id
-        let accent = Pal.textColor(Color(hex: k.hex))
+        let dark = scheme == .dark
+        let base = Color(hex: dark ? Theme.current.cardD : Theme.current.cardL)
+        let ink: Color = dark ? .white : .black
+        let seed = Color(hex: k.hex)
+        let accent = TodayPalette.readable(seed, dark: dark)
+        let shape = RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous)
+        // Цвет статуса остаётся на плашке и рамке. Знак и подпись читаются
+        // одинаково, без полупрозрачного слоя под текстом выбранной кнопки.
+        let badge = HSB.mix(base, seed, dark ? 0.26 : 0.20)
         return Button { select(k) } label: {
-            VStack(spacing: 6) {
-                Image(systemName: k.symbol).font(.title2.weight(.semibold))
-                    .foregroundStyle(accent).frame(minHeight: 28)
+            VStack(spacing: 4) {
+                Image(systemName: k.symbol)
+                    .symbolRenderingMode(.monochrome)
+                    .font(.title2.weight(.semibold))
+                    .padding(.horizontal, 5).padding(.vertical, 3)
+                    .frame(minWidth: 36, minHeight: 36)
+                    .background(badge, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
                     .accessibilityHidden(true)
                 Text(k.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Pal.ink)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(nil)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
             }
-            .padding(.vertical, 10)
+            .foregroundStyle(ink)
+            .padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 78, maxHeight: .infinity)
-            .background(on ? Color(hex: k.hex).opacity(0.10) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
-            .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous)
-                .strokeBorder(on ? accent : Color.clear, lineWidth: 2))
+            .background(base, in: shape)
+            .overlay {
+                if on {
+                    shape.strokeBorder(accent, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if on {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.caption.weight(.bold)).foregroundStyle(accent)
-                        .padding(7).accessibilityHidden(true)
+                        .symbolRenderingMode(.monochrome)
+                        .font(.caption.weight(.bold)).foregroundStyle(ink)
+                        .padding(7).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .contentShape(Rectangle())

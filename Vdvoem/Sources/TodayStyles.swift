@@ -532,85 +532,85 @@ struct MeetingSheet: View {
 // MARK: - Плитки выбора в «Оформлении»
 
 struct TodayStylePicker: View {
-    @ScaledMetric(relativeTo: .subheadline) private var captionWidth: CGFloat = 112
+    @ScaledMetric(relativeTo: .subheadline) private var captionWidth: CGFloat = 130
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var store: Store
     @Binding var selection: String
 
+    private var current: TodayStyle { TodayStyle(rawValue: selection) ?? .nearby }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(TodayStyle.allCases) { s in tile(s).id(s.rawValue) }
-                    }
-                    .scrollTargetLayout()
-                    .padding(.vertical, 4)
-                }
-                .scrollTargetBehavior(.viewAligned)
-                .onAppear { proxy.scrollTo(selection, anchor: .leading) }
+        VStack(alignment: .leading, spacing: 12) {
+            preview(current)
+                .animation(reduceMotion ? nil : Motion.curve(0.2), value: selection)
+            // Все 16 вариантов находятся в границах раздела. На них нет
+            // разноцветной графики: рисунок обновляется отдельно, сверху.
+            VDAdaptiveTiles(minimum: max(130, captionWidth), singleColumn: type.isAccessibilitySize) {
+                ForEach(TodayStyle.allCases) { s in tile(s) }
             }
-            Text((TodayStyle(rawValue: selection) ?? .nearby).about)
-                .font(.subheadline).foregroundStyle(Pal.ink)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-                .animation(Motion.curve(0.2), value: selection)
         }
     }
 
-    // Целое число карточек на ширину карусели, в том числе в узком окне iPad.
-    // Высота подписей остаётся свободной при любом размере шрифта.
-    nonisolated static func itemWidth(available: CGFloat, preferred: CGFloat) -> CGFloat {
-        let minimum = max(112, preferred)
-        guard available.isFinite, available > 0 else { return minimum }
-        let count = max(1, ((available + 12) / (minimum + 12)).rounded(.down))
-        return max(0, (available + 12) / count - 12)
+    private func preview(_ s: TodayStyle) -> some View {
+        let layout = type >= .xLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+        let shape = RoundedRectangle(cornerRadius: Theme.r(15), style: .continuous)
+        return layout {
+            TodayStyleThumb(style: s)
+                .frame(width: 76, height: 104)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Pal.ink2, lineWidth: 1))
+                .accessibilityHidden(true)
+                .id(s.rawValue)
+                .transition(.opacity)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(s.title)
+                    .font(.headline)
+                    .foregroundStyle(Pal.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if s == .nearby {
+                    Text("Статус, встреча и общие дела")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("На широком экране — две колонки")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(s.about)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(Pal.ink2)
+            .lineLimit(nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentTransition(.opacity)
+        }
+        .padding(12)
+        .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(20), style: .continuous))
     }
 
     private func tile(_ s: TodayStyle) -> some View {
-        let on = selection == s.rawValue
-        let shape = RoundedRectangle(cornerRadius: Theme.r(15), style: .continuous)
-        let minimum = captionWidth
+        let on = current == s
+        let shape = RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous)
         return Button {
             guard !on else { return }
-            withAnimation(Motion.spring) { selection = s.rawValue }
+            selection = s.rawValue
             store.tap()
             store.sfx(.pop)
         } label: {
-            VStack(spacing: 10) {
-                TodayStyleThumb(style: s)
-                    .frame(width: 76, height: 104)
-                    .clipShape(shape)
-                    .overlay(shape.strokeBorder(on ? Pal.ink : Pal.ink2, lineWidth: on ? 2 : 1))
-                    .overlay(alignment: .topTrailing) {
-                        if on {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Pal.card)
-                                .frame(width: 22, height: 22)
-                                .background(Pal.ink, in: Circle())
-                                .offset(x: 4, y: -4)
-                        }
-                    }
-                    .accessibilityHidden(true)
-                Text(s.title)
-                    .font(.subheadline.weight(on ? .bold : .medium))
-                    .foregroundStyle(Color.primary)
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 3)
-                    .frame(maxWidth: .infinity)
-            }
-            .padding(.vertical, 10)
-            .containerRelativeFrame(.horizontal) { width, _ in
-                Self.itemWidth(available: width, preferred: minimum)
-            }
-            .background(Pal.field, in: shape)
-            .overlay(shape.strokeBorder(on ? Pal.ink : Pal.ink.opacity(0.18), lineWidth: on ? 2 : 0.75)
-                .allowsHitTesting(false))
-            .contentShape(shape)
+            Text(s.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(on ? Pal.card : Pal.ink)
+                .lineLimit(nil)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 46, maxHeight: .infinity)
+                .background(on ? Pal.ink : Pal.field, in: shape)
+                .animation(nil, value: on)
+                .contentShape(shape)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(s.title)
@@ -619,7 +619,7 @@ struct TodayStylePicker: View {
     }
 }
 
-/// Миниатюра варианта в цветах текущей темы: видно, как он будет выглядеть, ещё до выбора.
+/// Живой образец выбранного вида в цветах текущей темы.
 struct TodayStyleThumb: View {
     @EnvironmentObject var store: Store
     @Environment(\.colorScheme) private var scheme

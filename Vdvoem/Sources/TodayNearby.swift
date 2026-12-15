@@ -9,6 +9,8 @@ struct TodayNearby: View {
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var avatarSide: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var actionHeight: CGFloat = 48
+    @ScaledMetric(relativeTo: .body) private var statusHeight: CGFloat = 60
     @Binding var showStatus: Bool
     let width: CGFloat
     let height: CGFloat
@@ -97,7 +99,7 @@ struct TodayNearby: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if let status {
                         Text(status.started, style: .relative)
-                            .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                            .font(.body).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel("Статус: \(status.started.agoText)")
                     }
                 }
@@ -106,11 +108,11 @@ struct TodayNearby: View {
                     .accessibilityHidden(true)
             }
             Text(status?.title ?? (showConnect ? "Будем на связи?" : "Пока без статуса"))
-                .font(.system(.largeTitle, design: .serif, weight: .medium))
+                .font(.system(.title, design: .serif, weight: .semibold))
                 .lineLimit(type >= .xLarge ? nil : 4)
                 .fixedSize(horizontal: false, vertical: true)
             if let status, !status.detailLine.isEmpty {
-                Text(status.detailLine).font(.subheadline)
+                Text(status.detailLine).font(.body)
                     .lineLimit(type >= .xLarge ? nil : 3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -128,14 +130,14 @@ struct TodayNearby: View {
 
     private func actionTitle(_ title: String, _ symbol: String, primary: Bool) -> some View {
         Label(title, systemImage: symbol)
-            .font(.subheadline.weight(.semibold))
+            .font(.headline)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: max(48, actionHeight))
             .foregroundStyle(primary ? pal.ink.onAccent : pal.partnerText)
-            .background(primary ? pal.ink : pal.field, in: Capsule())
+            .background(primary ? pal.ink : pal.field, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .contentShape(Rectangle())
     }
 
@@ -187,7 +189,7 @@ struct TodayNearby: View {
                         Text("Мой статус").font(.headline)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(store.statusNow(.me)?.title ?? "Как вы сейчас?")
-                            .font(.subheadline).foregroundStyle(pal.muted)
+                            .font(.body).foregroundStyle(pal.ink2)
                             .lineLimit(type >= .xLarge ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -195,7 +197,7 @@ struct TodayNearby: View {
                     Image(systemName: "pencil").foregroundStyle(pal.meText)
                         .font(.headline).accessibilityHidden(true)
                 }
-                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: max(60, statusHeight), alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
@@ -207,7 +209,7 @@ struct TodayNearby: View {
             HStack(spacing: 10) {
                 PairMark(size: 16).frame(width: 38)
                 Text("Вместе \(count.formatted(.number.locale(ruLocale))) \(daysWord(count))")
-                    .font(.subheadline.weight(.medium))
+                    .font(.body.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(minHeight: 42, alignment: .leading)
@@ -236,13 +238,13 @@ struct TodayNearby: View {
     @ViewBuilder private var syncNote: some View {
         if Demo.screen != nil {
             Label("Демо · без отправки", systemImage: "eye")
-                .font(.subheadline.weight(.medium)).foregroundStyle(pal.ink)
+                .font(.body.weight(.medium)).foregroundStyle(pal.ink)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             NavigationLink { pairDetails } label: {
                 Label(connectionLabel,
                       systemImage: sync.status == .offline ? "icloud.slash" : "arrow.triangle.2.circlepath")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(pal.ink)
+                    .font(.body.weight(.medium)).foregroundStyle(pal.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .padding(.horizontal, 12)
@@ -254,7 +256,9 @@ struct TodayNearby: View {
     }
 
     private var upNext: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Materialize the agenda as it enters the scroll view. Its rows remain
+        // regular controls with their actions, labels and stable identifiers.
+        LazyVStack(alignment: .leading, spacing: 12) {
             Text("Впереди").font(.title2.bold()).foregroundStyle(pal.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)

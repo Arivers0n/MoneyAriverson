@@ -4,6 +4,7 @@ struct CalendarView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo: .body) private var columnWidth: CGFloat = 34
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
     @State private var month = Date()
     @State private var selected = Date()
     @State private var adding = false
@@ -14,6 +15,8 @@ struct CalendarView: View {
         ("Чт", "Четверг"), ("Пт", "Пятница"), ("Сб", "Суббота"), ("Вс", "Воскресенье")
     ]
     private var dayWidth: CGFloat { max(44, columnWidth.rounded(.up)) }
+
+    private var dayHeight: CGFloat { max(44, rowHeight.rounded(.up)) }
 
     private func sentenceCase(_ value: String) -> String {
         value.prefix(1).uppercased() + String(value.dropFirst())
@@ -86,16 +89,17 @@ struct CalendarView: View {
                 }
                 .foregroundStyle(Pal.ink)
                 .background(Pal.field, in: RoundedRectangle(cornerRadius: min(16, store.radius), style: .continuous))
-                // Keep all seven columns aligned; a large font scrolls instead of shrinking.
+                // One grid and one identity for each date even when a larger
+                // text size requires horizontal scrolling. No second button tree.
                 let gridWidth = dayWidth * 7 + 6
-                ViewThatFits(in: .horizontal) {
-                    monthGrid(cells, markers: markers).frame(minWidth: gridWidth)
-                    ScrollView(.horizontal) {
-                        monthGrid(cells, markers: markers).frame(width: gridWidth)
-                    }
+                ScrollView(.horizontal) {
+                    monthGrid(cells, markers: markers)
+                        .containerRelativeFrame(.horizontal) { width, _ in max(width, gridWidth) }
                 }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
             .padding(14).card()
+            .background(Pal.card, in: RoundedRectangle(cornerRadius: store.radius, style: .continuous))
 
             if !cal.isDateInToday(selected) {
                 Button {
@@ -169,8 +173,8 @@ struct CalendarView: View {
     }
 
     private func monthGrid(_ cells: [Date?], markers: VDCalendarMarkers) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 1) {
+        Grid(horizontalSpacing: 1, verticalSpacing: 6) {
+            GridRow {
                 ForEach(weekdays.indices, id: \.self) { i in
                     Text(weekdays[i].0).font(.body.weight(.medium))
                         .foregroundStyle(Pal.ink2)
@@ -180,16 +184,23 @@ struct CalendarView: View {
                         .accessibilityAddTraits(.isHeader)
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: dayWidth), spacing: 1), count: 7), spacing: 6) {
-                ForEach(cells.indices, id: \.self) { i in
-                    if let day = cells[i] {
-                        dayCell(day, has: markers.events.contains(day), hasTask: markers.tasks.contains(day))
-                    } else {
-                        Color.clear.frame(minHeight: 44).accessibilityHidden(true)
+            ForEach(0..<((cells.count + 6) / 7), id: \.self) { week in
+                GridRow {
+                    ForEach(0..<7, id: \.self) { weekday in
+                        let i = week * 7 + weekday
+                        if cells.indices.contains(i), let day = cells[i] {
+                            dayCell(day, has: markers.events.contains(day), hasTask: markers.tasks.contains(day))
+                        } else {
+                            Color.clear
+                                .frame(minWidth: dayWidth, maxWidth: .infinity, minHeight: dayHeight)
+                                .gridCellUnsizedAxes(.vertical)
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
             }
         }
+        .background(Pal.card)
     }
 
     private func dayCell(_ d: Date, has: Bool, hasTask: Bool) -> some View {
@@ -198,28 +209,30 @@ struct CalendarView: View {
         let summary = [isToday ? "Сегодня" : nil, has ? "Есть события" : nil, hasTask ? "Есть задачи" : nil]
             .compactMap { $0 }.joined(separator: ", ")
         return Button { selected = d; store.tap() } label: {
-            VStack(spacing: 3) {
-                Text("\(cal.component(.day, from: d))")
-                    .font(.body.weight(isToday ? .semibold : .regular))
-                    .monospacedDigit().fixedSize()
-                    .foregroundStyle(isSel ? Pal.card : Pal.ink)
-                HStack(spacing: 3) {
-                    if has { Circle().fill(isSel ? Pal.card : Pal.partnerText).frame(width: 5, height: 5) }
-                    if hasTask { Capsule().fill(isSel ? Pal.card : Pal.meText).frame(width: 10, height: 5) }
-                    if !has && !hasTask { Color.clear.frame(width: 5, height: 5) }
+            // The number drives the button's intrinsic size. Reserve space below it
+            // for the two optional marks; neither mark changes text alignment.
+            Text(cal.component(.day, from: d), format: .number.grouping(.never))
+                .font(.body.weight(isToday || isSel ? .bold : .medium))
+                .monospacedDigit()
+                .foregroundStyle(isSel ? Pal.card : Pal.ink)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+                .frame(minWidth: dayWidth, maxWidth: .infinity, minHeight: dayHeight)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: min(store.radius, 16), style: .continuous)
+                    if isSel { shape.fill(Pal.ink) }
+                    else if isToday { shape.strokeBorder(Pal.meText, lineWidth: 2) }
                 }
-                .accessibilityHidden(true) // The day button announces both markers in its value.
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(isSel ? Pal.ink : Color.clear, in: RoundedRectangle(cornerRadius: min(store.radius, 16), style: .continuous))
-            .overlay {
-                if isToday && !isSel {
-                    RoundedRectangle(cornerRadius: min(store.radius, 16), style: .continuous)
-                        .strokeBorder(Pal.faint, lineWidth: 1)
-                        .allowsHitTesting(false)
+                .overlay(alignment: .bottom) {
+                    HStack(spacing: 3) {
+                        if has { Circle().fill(isSel ? Pal.card : Pal.partnerText).frame(width: 5, height: 5) }
+                        if hasTask { Capsule().fill(isSel ? Pal.card : Pal.meText).frame(width: 10, height: 5) }
+                    }
+                    .padding(.bottom, 5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true) // The day button announces both markers in its value.
                 }
-            }
-            .contentShape(Rectangle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(d.formatted(Date.FormatStyle().locale(ruLocale).weekday(.wide).day().month(.wide).year()))

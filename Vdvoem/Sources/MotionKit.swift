@@ -151,10 +151,10 @@ struct DrawnCheck: View {
     var size: CGFloat = 26
     var body: some View {
         ZStack {
-            Circle().stroke(Color.secondary.opacity(0.55), lineWidth: 1.6).opacity(done ? 0 : 1)
+            Circle().stroke(Pal.muted, lineWidth: 2).opacity(done ? 0 : 1)
             Circle().fill(color).scaleEffect(done || !motionActive ? 1 : 0.2).opacity(done ? 1 : 0)
             CheckShape().trim(from: 0, to: done ? 1 : 0)
-                .stroke(.white, style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round, lineJoin: .round))
+                .stroke(Pal.card, style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round, lineJoin: .round))
                 .animation(motionActive ? .easeOut(duration: 0.22).delay(done ? 0.08 : 0) : nil, value: done)
         }
         .frame(width: size, height: size)
@@ -466,17 +466,18 @@ struct DialOverlay: View {
     }
 
     var body: some View {
-        GeometryReader { g in
-            if dial.active {
+        // An idle dial must not create an empty, full-window overlay.
+        if dial.active {
+            GeometryReader { g in
                 ZStack {
                     Color.black.opacity(0.28).ignoresSafeArea()
                     ring.position(clamped(g.size))
                 }
-                .transition(.opacity)
             }
+            .allowsHitTesting(false)
+            .ignoresSafeArea()
+            .transition(.opacity)
         }
-        .allowsHitTesting(false)
-        .ignoresSafeArea()
     }
 }
 

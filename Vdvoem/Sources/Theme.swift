@@ -353,7 +353,7 @@ struct AppearanceView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var changingIcon = false
     @Environment(\.dynamicTypeSize) private var type
-    @ScaledMetric(relativeTo: .caption) private var paletteWidth: CGFloat = 88
+    @ScaledMetric(relativeTo: .subheadline) private var paletteWidth: CGFloat = 95
     @ScaledMetric(relativeTo: .caption) private var pairWidth: CGFloat = 96
 
     var body: some View {
@@ -613,16 +613,24 @@ struct AppearanceView: View {
             .overlay(Circle().strokeBorder(Pal.ink2, lineWidth: 1))
     }
 
-    private func scopeNote(_ text: String) -> some View {
-        Text(text)
-            .font(.body)
-            .foregroundStyle(Color.primary)
-            .lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
+    // Два самостоятельных пояснения вместо строки, рассчитанной на всю ширину
+    // экрана. Каждый текст получает собственную высоту при крупном шрифте.
+    private func scopeNote(_ change: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(change)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Pal.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(Pal.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .lineLimit(nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Pal.field, in: RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous))
     }
 
     /// По умолчанию меняется только палитра поверхностей. Режим полного пресета
@@ -636,7 +644,8 @@ struct AppearanceView: View {
             .modifier(AppearanceChoiceStyle())
             .accessibilityIdentifier("appearance.scope")
             if wholeStyle {
-                scopeNote("Сменятся фон, карточки, шрифт, иконки и цвета пары. Некоторые стили включат тёмный режим.")
+                scopeNote("Изменятся фон, карточки, шрифт, иконки и цвета пары",
+                          "Некоторые стили включат тёмный режим")
                 ScrollView(.horizontal) {
                     HStack(spacing: 14) {
                         ForEach(ThemeDef.all) { theme in
@@ -649,9 +658,9 @@ struct AppearanceView: View {
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned)
             } else {
-                scopeNote("Меняются только фон и карточки. Цвета пары сохранятся.")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 208 : max(88, paletteWidth)),
-                                             spacing: 10, alignment: .top)], spacing: 14) {
+                scopeNote("Изменятся фон и карточки", "Цвета пары сохранятся")
+                VDAdaptiveTiles(minimum: max(95, paletteWidth), singleColumn: type.isAccessibilitySize,
+                                columnLimit: 6) {
                     ForEach(ThemeDef.all) { t in themeTile(t) }
                 }
             }
@@ -684,20 +693,26 @@ struct AppearanceView: View {
 
     private func themeTile(_ t: ThemeDef) -> some View {
         let on = store.p.themeID == t.id
+        let layout = type.isAccessibilitySize
+            ? AnyLayout(HStackLayout(spacing: 10))
+            : AnyLayout(VStackLayout(spacing: 4))
         return Button {
             chooseTheme(t, wholeStyle: false)
         } label: {
-            VStack(spacing: 8) {
+            layout {
                 themeSample(t, selected: on)
                 Text(t.title)
-                    .font(.caption.weight(on ? .bold : .medium))
-                    .foregroundStyle(Pal.ink)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(on ? Pal.card : Pal.ink)
                     .lineLimit(nil).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 5)
                     .frame(maxWidth: .infinity)
+                    .background(on ? Pal.ink : Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous))
+                    .animation(nil, value: on)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

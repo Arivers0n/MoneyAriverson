@@ -328,11 +328,12 @@ struct ListDetail: View {
 
 // MARK: - Ещё
 
-// Здесь всегда не более 24 модулей. Измеряем все подписи при смене ширины
-// и размера текста, чтобы вёрстка учитывала и ещё не видимые строки.
-private struct MoreTileGrid: Layout {
+// В «Ещё» и «Оформлении» не больше 24 вариантов. Меряем и невидимые
+// строки: при смене системного шрифта они должны вырасти вместе с видимыми.
+struct VDAdaptiveTiles: Layout {
     let minimum: CGFloat
     let singleColumn: Bool
+    var columnLimit: Int = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         plan(proposal.width, subviews).size
@@ -347,29 +348,29 @@ private struct MoreTileGrid: Layout {
         }
     }
 
-    private func plan(_ proposed: CGFloat?, _ subviews: Subviews) -> MoreTilePlan {
-        MoreTilePlan(proposed: proposed, minimum: minimum, singleColumn: singleColumn,
-                     count: subviews.count) { i, width in
+    private func plan(_ proposed: CGFloat?, _ subviews: Subviews) -> VDTilePlan {
+        VDTilePlan(proposed: proposed, minimum: minimum, singleColumn: singleColumn,
+                   count: subviews.count, columnLimit: columnLimit) { i, width in
             subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         }
     }
 }
 
-private struct MoreTilePlan {
+private struct VDTilePlan {
     let size: CGSize
     let frames: [CGRect]
 
     init(proposed: CGFloat?, minimum: CGFloat, singleColumn: Bool,
-         count: Int, measure: (Int, CGFloat) -> CGFloat) {
+         count: Int, columnLimit: Int, measure: (Int, CGFloat) -> CGFloat) {
         let gap: CGFloat = 12
-        let ideal = max(156, minimum)
+        let ideal = max(44, minimum)
         let width = proposed.flatMap { $0.isFinite ? max(0, $0) : nil } ?? ideal
         guard count > 0, width > 0 else {
             size = CGSize(width: width, height: 0)
             frames = []
             return
         }
-        let limit = singleColumn ? 1 : min(4, count)
+        let limit = singleColumn ? 1 : min(max(1, columnLimit), count)
         var columns = limit
         while columns > 1, (width + gap) / CGFloat(columns) - gap < ideal { columns -= 1 }
         let cell = (width + gap) / CGFloat(columns) - gap
@@ -405,11 +406,23 @@ struct MoreView: View {
         return !(a?.me.isEmpty ?? true)
     }
 
+    // Короткое пояснение на плитке, полная формулировка остаётся в VoiceOver.
+    // Поиск понимает обе, в том числе старые слова «устройстве» и «сообщения».
+    private func tileSummary(_ module: Module) -> String? {
+        switch module {
+        case .chat: return "Ваша переписка"
+        case .games: return "Рядом и онлайн"
+        default: return nil
+        }
+    }
+
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var sections: [Module] {
         if query.isEmpty { return store.more }
         return store.active.filter {
-            $0.title.localizedStandardContains(query) || $0.subtitle.localizedStandardContains(query)
+            $0.title.localizedStandardContains(query)
+                || $0.subtitle.localizedStandardContains(query)
+                || (tileSummary($0)?.localizedStandardContains(query) ?? false)
         }
     }
 
@@ -430,7 +443,7 @@ struct MoreView: View {
                     Button("Очистить поиск") { search = "" }.frame(minHeight: 44)
                 }
             } else {
-                MoreTileGrid(minimum: minimumTileWidth, singleColumn: type.isAccessibilitySize) {
+                VDAdaptiveTiles(minimum: max(156, minimumTileWidth), singleColumn: type.isAccessibilitySize) {
                     ForEach(entries) { module in
                         let pinned = pins.contains(module)
                         NavigationLink { ModuleView(module: module) } label: {
@@ -555,7 +568,7 @@ struct MoreView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(module.subtitle)
+            Text(tileSummary(module) ?? module.subtitle)
                 .font(.subheadline)
                 .foregroundStyle(Pal.ink)
                 .lineLimit(nil)

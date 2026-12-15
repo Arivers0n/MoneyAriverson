@@ -20,7 +20,21 @@ private struct ChatHistoryAnchor: ViewModifier {
     }
 }
 
+/// Одна пара цветов на кадр: надпись и её подложка не должны брать
+/// разные режимы у системной панели, стекла и обоев во время смены темы.
+private struct ChatCaptionPalette {
+    let ink: Color
+    let surface: Color
+
+    init(theme: ThemeDef, scheme: ColorScheme) {
+        let dark = scheme == .dark
+        ink = dark ? .white : .black
+        surface = Color(hex: dark ? theme.cardD : theme.cardL)
+    }
+}
+
 struct ChatView: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject var store: Store
     @State private var text = ""
     @EnvironmentObject var sync: SyncEngine
@@ -43,6 +57,7 @@ struct ChatView: View {
 
     var body: some View {
         let messages = store.data.messages
+        let caption = ChatCaptionPalette(theme: Theme.current, scheme: scheme)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 4) {
@@ -51,7 +66,7 @@ struct ChatView: View {
                                    text: "Короткие сообщения друг другу. Для общения между устройствами нужна синхронизация.")
                     }
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                        messageRow(message, index: index, history: messages)
+                        messageRow(message, index: index, history: messages, caption: caption)
                             .id(message.id)
                     }
                 }
@@ -71,6 +86,22 @@ struct ChatView: View {
         .background { WallpaperView(id: store.p.wallpaper).ignoresSafeArea() }
         .hidesDock()
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // Защищаем только заголовок, без полосы во всю ширину поверх обоев.
+            // На особо крупном кегле системный заголовок ModuleView сам
+            // выбирает доступную высоту и поддерживает увеличенный просмотр.
+            if !size.isAccessibilitySize {
+                ToolbarItem(placement: .principal) {
+                    Text(Module.chat.title)
+                        .font(.headline)
+                        .foregroundStyle(caption.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(caption.surface, in: Capsule())
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityShowsLargeContentViewer { Text(Module.chat.title) }
+                }
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
         .onAppear { visible = true }
         .onDisappear { visible = false; voice.suspend() }
@@ -83,7 +114,8 @@ struct ChatView: View {
         }
     }
 
-    private func messageRow(_ m: ChatMessage, index: Int, history: [ChatMessage]) -> some View {
+    private func messageRow(_ m: ChatMessage, index: Int, history: [ChatMessage],
+                            caption: ChatCaptionPalette) -> some View {
         let prev: ChatMessage? = index > 0 ? history[index - 1] : nil
         let next: ChatMessage? = index + 1 < history.count ? history[index + 1] : nil
         let start = prev?.from != m.from || (prev.map { m.date.timeIntervalSince($0.date) > 300 } ?? true)
@@ -92,12 +124,12 @@ struct ChatView: View {
         return VStack(spacing: 4) {
             if prev.map({ !Calendar.current.isDate($0.date, inSameDayAs: m.date) }) ?? true {
                 Text(m.date, format: .dateTime.day().month(.wide).year())
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.primary)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(caption.ink)
                     .multilineTextAlignment(.center).lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
+                    .background(caption.surface, in: RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous))
                     .padding(.vertical, 6)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -108,11 +140,11 @@ struct ChatView: View {
                     else { textBubble(m) }
                     if showTime {
                         Text(m.date.formatted(Date.FormatStyle().locale(ruLocale).hour().minute()))
-                            .font(.subheadline.weight(.medium)).monospacedDigit()
-                            .foregroundStyle(Color.primary)
+                            .font(.subheadline.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(caption.ink)
                             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Pal.card, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
+                            .background(caption.surface, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
                             .padding(.bottom, 2)
                     }
                 }
