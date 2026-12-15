@@ -1,0 +1,107 @@
+name: Vdvoem R17 Sleep regression (Intel)
+"on": create
+permissions:
+  contents: read
+
+jobs:
+  sleep:
+    name: R17 iPhone Sleep scroll and tap
+    if: github.repository == 'Arivers0n/MoneyAriverson' && github.event.ref_type == 'branch' && github.ref == 'refs/heads/audit/vdvoem-r17-sleep-intel-20261216'
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    env:
+      R17_SHA: '534e1572b2a1cfc57b93d743813df3f910c6ec05'
+      VERIFIED_DEVICE_SOURCE: '50b1c7abcb8658f25681f0b8701adceb642c8a224739b53deec04ca68a74c12b'
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      GIT_TERMINAL_PROMPT: '0'
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Read exact R17 app and its original UI test
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: '534e1572b2a1cfc57b93d743813df3f910c6ec05'
+          persist-credentials: false
+          fetch-depth: 1
+          lfs: false
+          submodules: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Vdvoem/
+      - name: Prepare the documented Intel Xcode and pinned generator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$R17_SHA"
+          test -z "$(git status --porcelain -- Vdvoem)"
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          [[ "$sdk" == 26.* ]]
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+            'https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip' \
+            -o vd-generator.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  vd-generator.zip' | shasum -a 256 -c -
+          ditto -x -k vd-generator.zip vd-generator
+          chmod u+x vd-generator/xcodegen/bin/xcodegen
+          echo "$RUNNER_TEMP/vd-generator/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Require strict launch, full Sleep card clearance and actual tap in light and dark
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import importlib.util
+          import os
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          source = Path("Vdvoem").resolve()
+          check_file = source / "QA/native_check.py"
+          spec = importlib.util.spec_from_file_location("vd_r17_check", check_file)
+          qa = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(qa)
+          family, runtime, models = next(entry for entry in qa.devices() if entry[0] == "phone")
+          qa.require(runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-"),
+                     "iOS 26 runtime required for the glass dock")
+          models = [model for model in models if model[1] == "iPhone SE (3rd generation)"]
+          qa.require(len(models) == 1, "expected the original compact iPhone simulator")
+          with tempfile.TemporaryDirectory(prefix="vd-r17-sleep-") as work:
+              work = Path(work)
+              app = work / "Simulator"
+              results = work / "Results"
+              derived = work / "SimulatorDD"
+              results.mkdir()
+              qa.require(qa.source_copy(source, app) == os.environ["VERIFIED_DEVICE_SOURCE"],
+                         "R17 device and simulator source digests differ")
+              qa.isolate_demo(app, source / "QA/VdvoemAuditUITests.swift")
+              qa.generate(app)
+              udid = qa.create_device(family, runtime, models)
+              try:
+                  qa.run("xcrun", "simctl", "boot", udid)
+                  qa.run("xcrun", "simctl", "bootstatus", udid, "-b", timeout=420)
+                  qa.run("xcrun", "simctl", "ui", udid, "content_size", "large")
+                  common = [
+                      "xcodebuild", "-quiet", "-project", "Vdvoem.xcodeproj", "-scheme", "VdvoemAudit",
+                      "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + udid,
+                      "-derivedDataPath", derived, "-parallel-testing-enabled", "NO",
+                      "-disableAutomaticPackageResolution", "-skipPackageUpdates",
+                      "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG", "ARCHS=x86_64", "ONLY_ACTIVE_ARCH=YES",
+                      *qa.NOSIGN,
+                  ]
+                  qa.run(*common, "build-for-testing", cwd=app, timeout=900)
+                  binary = derived / "Build/Products/Debug-iphonesimulator/Vdvoem.app/Vdvoem"
+                  qa.run("xcrun", "lipo", binary, "-verify_arch", "x86_64")
+                  qa.require(qa.run("xcrun", "lipo", binary, "-archs", output=True).strip() == "x86_64",
+                             "unexpected simulator architecture")
+                  qa.require(qa.run_shard(app, common, results, "phone-large-visual-focus",
+                                         ("testDockKeepsLastCardReachable",), 300),
+                             "strict R17 Sleep regression failed or result was incomplete")
+                  print("PASS exact R17 iOS 26 x86_64: Sleep scroll and tap (light/dark)")
+              finally:
+                  subprocess.run(["xcrun", "simctl", "shutdown", udid], env=qa.ENV, check=False, timeout=90)
+                  qa.run("xcrun", "simctl", "delete", udid)
+          PY
+          test -z "$(git status --porcelain -- Vdvoem)"
