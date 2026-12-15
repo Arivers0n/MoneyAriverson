@@ -99,19 +99,19 @@ def shot(device, plan, target, container):
     args=["-demo",route,"-scheme",scheme,"-theme",theme,"-layout","nearby",
           "-AppleLanguages","(ru)","-AppleLocale","ru_RU","-previewTicket",ticket]
     preview_command("launch","xcrun","simctl","launch","--terminate-running-process",device,BUNDLE,*args,output=True,timeout=60)
-    try:
-        # Capture uses exactly one install per disposable simulator. Resolve once
-        # while it is idle, not repeatedly while SwiftUI is laying out a fixture.
-        if container[0] is None: container[0]=resolve_container(device)
-        data=container[0]
-        require(data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
-        ready=data/"Library/Caches"/(ticket+".ready")
-        token="|".join((ticket,route,theme,scheme))
-        index=wait_marker(ready,token)
-        preview_command("screenshot","xcrun","simctl","io",device,"screenshot","--type=png",target,output=True,timeout=12)
-        wait_marker(ready,token,index,timeout=12)
-    finally:
-        preview_command("terminate","xcrun","simctl","terminate",device,BUNDLE,output=True,timeout=30)
+    # The next launch replaces this process. End-of-family shutdown performs
+    # cleanup; a separate per-frame termination is not part of frame proof.
+    # Capture uses exactly one install per disposable simulator. Resolve once
+    # while it is idle, not repeatedly while SwiftUI is laying out a fixture.
+    if container[0] is None: container[0]=resolve_container(device)
+    data=container[0]
+    require(data.is_dir() and device.lower() in str(data).lower(),"unexpected isolated container")
+    ready=data/"Library/Caches"/(ticket+".ready")
+    token="|".join((ticket,route,theme,scheme))
+    index=wait_marker(ready,token)
+    preview_command("screenshot","xcrun","simctl","io",device,"screenshot","--type=png",target,output=True,timeout=12)
+    wait_marker(ready,token,index,timeout=12)
+
 
 def confirmed_shot(device, plan, root, container):
     # Retry a cold simulator once, with a different process and ticket.

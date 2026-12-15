@@ -905,13 +905,10 @@ struct StatusSheet: View {
         let on = picked?.id == k.id
         let dark = scheme == .dark
         let base = Color(hex: dark ? Theme.current.cardD : Theme.current.cardL)
-        let ink: Color = dark ? .white : .black
+        let ink = base.onAccent
         let seed = Color(hex: k.hex)
         let accent = TodayPalette.readable(seed, dark: dark)
         let shape = RoundedRectangle(cornerRadius: Theme.r(16), style: .continuous)
-        // Цвет статуса остаётся на плашке и рамке. Знак и подпись читаются
-        // одинаково, без полупрозрачного слоя под текстом выбранной кнопки.
-        let badge = HSB.mix(base, seed, dark ? 0.26 : 0.20)
         return Button { select(k) } label: {
             VStack(spacing: 4) {
                 Image(systemName: k.symbol)
@@ -919,9 +916,10 @@ struct StatusSheet: View {
                     .font(.title2.weight(.semibold))
                     .padding(.horizontal, 5).padding(.vertical, 3)
                     .frame(minWidth: 36, minHeight: 36)
-                    .background(badge, in: RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
+                    .foregroundStyle(ink)
                     .accessibilityHidden(true)
                 Text(k.title)
+                    .foregroundStyle(ink)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(nil)
                     .multilineTextAlignment(.center)
@@ -929,7 +927,6 @@ struct StatusSheet: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
             }
-            .foregroundStyle(ink)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 78, maxHeight: .infinity)
             .background(base, in: shape)

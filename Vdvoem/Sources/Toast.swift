@@ -49,6 +49,8 @@ struct ToastHost: View {
         }
         .padding(.top, 8)
         .allowsHitTesting(false)
+        // The idle Spacer only positions a future banner; it is not content.
+        .accessibilityHidden(toasts.item == nil)
     }
 }
 

@@ -137,7 +137,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           set -euo pipefail
-          python3 Vdvoem/QA/native_check.py Vdvoem --family "$SIM_FAMILY"
+          python3 Vdvoem/QA/native_check.py Vdvoem --family "$SIM_FAMILY" --focused-first
           test -z "$(git status --porcelain -- Vdvoem)"
       - name: Capture the verified candidate on independent iPhone and iPad simulators
         if: always() && !cancelled() && matrix.family == 'pad' && (steps.ui.outcome == 'success' || steps.ui.outcome == 'failure')

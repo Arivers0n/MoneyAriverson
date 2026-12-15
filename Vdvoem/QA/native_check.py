@@ -447,7 +447,7 @@ def trace_console(log,suffix,expected):
     return ax
 
 def report_result(path,suffix,expected,markers=None):
-    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
+    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|focus|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
             "unknown simulated profile")
     summary=read_result(path,"summary")
     def count(k):
@@ -581,7 +581,12 @@ def run_shard(project,common,results,suffix,expected,limit):
     complete=report_result(bundle,suffix,expected,markers)
     return ok and complete
 
-def simulator_tests(project,derived,results,selected="both"):
+FOCUSED_AX = {
+    "phone": ("testAccessibilityToday", "testAccessibilityStatus"),
+    "pad": ("testAccessibilityToday", "testAccessibilityStatus", "testAccessibilityTasks"),
+}
+
+def simulator_tests(project,derived,results,selected="both",focused_first=False):
     ui=(project/"AuditUITests"/"VdvoemAuditUITests.swift").read_text(encoding="utf-8-sig")
     require(sorted(re.findall(r"\bfunc\s+(test\w+)\s*\(",ui))==sorted(TEST_IDS),
             "XCTest methods and sharded plan differ")
@@ -604,6 +609,14 @@ def simulator_tests(project,derived,results,selected="both"):
             # An isolated iPad runner has no iPhone build to reuse.
             if family=="phone" or selected=="pad":
                 run(*common,"build-for-testing",cwd=project,timeout=900)
+            if focused_first:
+                run("xcrun","simctl","ui",udid,"content_size","large")
+                print("FOCUSED AX",family,len(FOCUSED_AX[family]))
+                if not run_shard(project,common,results,family+"-large-focus",FOCUSED_AX[family],300):
+                    failed.append(family+"-focused-accessibility")
+                    print("FAIL focused AX; full family verification was not run",family)
+                    continue
+                print("PASS focused AX; starting full family verification",family)
             for size in ("large","accessibility-extra-large"):
                 run("xcrun","simctl","ui",udid,"content_size",size)
                 profile=family+"-"+size
@@ -656,7 +669,9 @@ def main():
     parser.add_argument("--private-results",type=Path,help="new local folder for synthetic xcresult only; prohibited in CI")
     parser.add_argument("--family",choices=("both","phone","pad"),default="both",
                         help="run all UI scenarios on the chosen simulator family")
+    parser.add_argument("--focused-first",action="store_true",help="require the R13 regressions to pass before full family verification")
     args=parser.parse_args()
+    require(not (args.device_only and args.focused_first),"focused accessibility is simulator-only")
     require(not args.device_only or args.family=="both","device verification is not a simulator test")
     require(not args.sealed_ipa or args.device_only,"IPA export requires device verification")
     require(sys.platform=="darwin","requires macOS and Xcode; a Linux parse is not a native build")
@@ -695,7 +710,7 @@ def main():
         results=(args.private_results or root/"Results").resolve()
         require(source not in results.parents,"test results cannot be written in project")
         results.mkdir(parents=True,exist_ok=False)
-        simulator_tests(ui,root/"SimulatorDD",results,args.family)
+        simulator_tests(ui,root/"SimulatorDD",results,args.family,args.focused_first)
         print("PASS native verification; no archive, upload or deployment")
 
 if __name__=="__main__":

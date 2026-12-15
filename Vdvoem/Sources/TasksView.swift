@@ -207,8 +207,8 @@ struct TaskRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if !t.done && t.priority > 0 {
-            Text(t.priority == 1 ? "Важная" : "Срочная").font(.caption.weight(.medium))
-                .foregroundStyle(Pal.warning).fixedSize(horizontal: false, vertical: true)
+            Text(t.priority == 1 ? "Важная" : "Срочная").font(.caption.weight(.semibold))
+                .foregroundStyle(Pal.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

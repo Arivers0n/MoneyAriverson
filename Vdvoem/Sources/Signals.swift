@@ -213,6 +213,7 @@ struct SignalOverlay: View {
             if let s = current { incoming(s) }
         }
         .allowsHitTesting(current != nil)
+        .accessibilityHidden(current == nil)
         .onChange(of: store.data.signals) { _, list in
             guard store.active.contains(.signal),
                   let s = list.filter({ $0.who == .partner }).max(by: { $0.date < $1.date }),
