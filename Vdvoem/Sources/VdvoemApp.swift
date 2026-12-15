@@ -102,6 +102,19 @@ private struct VDTabStack: View {
     }
 }
 
+// The navigation controller can consume a safe-area inset before it reaches
+// the Today scroll view. Keep the actual dock edge available to that view.
+private struct VDTodayDockTopKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var vdTodayDockTop: CGFloat? {
+        get { self[VDTodayDockTopKey.self] }
+        set { self[VDTodayDockTopKey.self] = newValue }
+    }
+}
+
 /// Prevent system scroll-edge material behind the floating capsule.
 private struct VDFloatingDockEdges: ViewModifier {
     let dockVisible: Bool
@@ -140,6 +153,7 @@ struct RootView: View {
     }
 
     @State private var typing = false
+    @State private var dockTop: CGFloat?
 
     private var selection: Binding<String> {
         Binding(get: { current }, set: { selected = $0 })
@@ -188,6 +202,7 @@ struct RootView: View {
                 }
                 pages(backdropFrame: backdropFrame)
                     .modifier(VDFloatingDockEdges(dockVisible: showDock))
+                    .environment(\.vdTodayDockTop, showDock ? dockTop : nil)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Measure actual dock height without ending the page viewport or
@@ -196,6 +211,11 @@ struct RootView: View {
                 if showDock {
                     GlassDock(tabs: tabs, selected: selection)
                         .frame(maxWidth: 580)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.frame(in: .global).minY
+                        } action: { top in
+                            if top.isFinite { dockTop = top }
+                        }
                         .padding(.vertical, 6)
                 }
             }

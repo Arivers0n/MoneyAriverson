@@ -67,6 +67,8 @@ struct TodayView: View {
     @Environment(\.screenActive) private var active
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vdTodayBackdrop) private var rootBackdrop
+    @Environment(\.vdTodayDockTop) private var dockTop
+    @State private var scrollViewportBottom: CGFloat?
 
     /// Вид экрана: выбирается в «Оформлении»; для скриншотов в CI — аргументом `-layout <имя>`.
     private var style: TodayStyle {
@@ -133,6 +135,12 @@ struct TodayView: View {
             .frame(maxWidth: .infinity)
     }
 
+    private var dockScrollClearance: CGFloat {
+        guard let dockTop, let scrollViewportBottom else { return 0 }
+        // Only make up the overlap still present after the system's own inset.
+        return max(0, scrollViewportBottom - dockTop + 8)
+    }
+
     private func page(_ st: TodayStyle, width: CGFloat, height: CGFloat) -> some View {
         ScrollView {
             if type >= .xxLarge { title(st).padding(.bottom, 12) }
@@ -160,7 +168,13 @@ struct TodayView: View {
             .frame(maxWidth: st == .nearby ? 1160 : 680)
             .frame(maxWidth: .infinity)
             .padding(.top, 4)
+            .padding(.bottom, dockScrollClearance)
             .animation(Motion.spring, value: store.data.statuses)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .global).maxY
+        } action: { bottom in
+            if bottom.isFinite { scrollViewportBottom = bottom }
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
