@@ -482,17 +482,7 @@ final class VdvoemAuditUITests: XCTestCase {
     // Map stable fixture controls to a closed vocabulary and locate the rest by
     // role and rounded frame in screen points. A missing element is legitimate.
     @MainActor private func auditMarker(_ issue: XCUIAccessibilityAuditIssue, screen: String) -> String {
-        let kind: String
-        switch issue.auditType {
-        case .contrast: kind = "contrast"
-        case .textClipped: kind = "clipped"
-        case .dynamicType: kind = "dynamic-type"
-        case .hitRegion: kind = "hit-region"
-        case .sufficientElementDescription: kind = "label"
-        case .trait: kind = "traits"
-        case .elementDetection: kind = "detection"
-        default: kind = "other"
-        }
+        let kind = auditKind(issue)
         let prefix = "[VDAX:\(screen):\(kind):"
         guard let element = issue.element else {
             if kind == "contrast" { probeMissingContrast(issue, screen: screen) }
@@ -534,15 +524,45 @@ final class VdvoemAuditUITests: XCTestCase {
         return prefix + "\(role):\(part):\(frame)]"
     }
 
+    @MainActor private func auditKind(_ issue: XCUIAccessibilityAuditIssue) -> String {
+        switch issue.auditType {
+        case .contrast: return "contrast"
+        case .textClipped: return "clipped"
+        case .dynamicType: return "dynamic-type"
+        case .hitRegion: return "hit-region"
+        case .sufficientElementDescription: return "label"
+        case .trait: return "traits"
+        case .elementDetection: return "detection"
+        default: return "other"
+        }
+    }
+
+    @MainActor private func auditEntry(_ marker: String) {
+        print(marker)
+        XCTContext.runActivity(named: marker) { _ in }
+    }
+
     @MainActor private func audit(_ screen: String) throws {
         continueAfterFailure = true // Report every issue; each still fails this XCTest.
         let app = open(screen)
         defer { app.terminate() }
         XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 8))
-        try app.performAccessibilityAudit(for: .all) { issue in
-            let marker = self.auditMarker(issue, screen: screen)
-            XCTContext.runActivity(named: marker) { _ in print(marker) }
-            return false // Never consume an Apple finding: XCTest still records the failure.
+        auditEntry("[VDAXENTRY:\(screen):audit-start]")
+        var callbacks = 0
+        do {
+            try app.performAccessibilityAudit(for: .all) { issue in
+                callbacks = min(2, callbacks + 1)
+                let kind = self.auditKind(issue)
+                let presence = issue.element == nil ? "missing" : "present"
+                self.auditEntry("[VDAXENTRY:\(screen):\(kind):\(presence)]")
+                let marker = self.auditMarker(issue, screen: screen)
+                XCTContext.runActivity(named: marker) { _ in print(marker) }
+                return false // Never consume an Apple finding: XCTest still records the failure.
+            }
+            auditEntry("[VDAXENTRY:\(screen):audit-completed-\(callbacks)]")
+        } catch {
+            auditEntry("[VDAXENTRY:\(screen):audit-thrown-\(callbacks)]")
+            throw error
         }
     }
 

@@ -275,6 +275,60 @@ def isolate_demo(project,ui):
     (project/"AuditUITests").mkdir()
     shutil.copyfile(ui,project/"AuditUITests"/ui.name)
 
+def stage_today_dial_diagnostic(project):
+    """Mutate only the already verified, isolated simulator copy."""
+    def edit(path, replacements):
+        source=path.read_text(encoding="utf-8-sig")
+        for before, after in replacements:
+            require(source.count(before)==1, "unexpected diagnostic anchor: "+path.name)
+            source=source.replace(before,after,1)
+        path.write_text(source,encoding="utf-8")
+
+    original="        .overlay { DialOverlay() }"
+    hook="""\nprivate struct VDQADialOverlay: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if Demo.screen == "today-root" &&
+            ProcessInfo.processInfo.arguments.contains("-vdqa-omit-idle-dial") {
+            content
+        } else {
+            content.overlay { DialOverlay() }
+        }
+    }
+}
+"""
+    file=project/"Sources/VdvoemApp.swift"
+    edit(file, [(original, "        .modifier(VDQADialOverlay())")])
+    file.write_text(file.read_text(encoding="utf-8")+hook,encoding="utf-8")
+
+    ui=project/"AuditUITests/VdvoemAuditUITests.swift"
+    launch='        app.launch()\n        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12)'
+    test='    @MainActor func testAccessibilityToday() throws { try audit("today-root") }'
+    marker='        XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 8))'
+    edit(ui, [
+        ("final class VdvoemAuditUITests: XCTestCase {",
+         "final class VdvoemAuditUITests: XCTestCase {\n    private var omitTodayDial = false"),
+        (launch,"""        if route == "today-root" && omitTodayDial {
+            app.launchArguments += ["-vdqa-omit-idle-dial"]
+        }
+"""+launch),
+        (marker,marker+"""\n        if screen == "today-root" {
+            XCTAssertTrue(named("Сегодня", in: app).waitForExistence(timeout: 8), "VDQA:dial:heading")
+            for action in ["myStatus", "chat", "hug"] {
+                XCTAssertTrue(identified("nearby." + action, in: app).exists, "VDQA:dial:action")
+            }
+            let tab = identified("tab.today", in: app)
+            let menu = identified("tab.accessibleMenu", in: app)
+            XCTAssertTrue((tab.exists && tab.isHittable) || (menu.exists && menu.isHittable),
+                          "VDQA:dial:navigation")
+        }"""),
+        (test,test+"""\n    @MainActor func testDiagnosticTodayWithoutDial() throws {
+        omitTodayDial = true
+        defer { omitTodayDial = false }
+        try audit("today-root")
+    }"""),
+    ])
+
+
 def devices():
     payload=json.loads(run("xcrun","simctl","list","-j",output=True))
     runtimes=sorted((r for r in payload["runtimes"] if r.get("isAvailable") and ".iOS-" in r["identifier"]
@@ -319,11 +373,13 @@ TEST_IDS = (
     "testAccessibilityTasks", "testAccessibilityWishes", "testAccessibilityChat",
     "testAccessibilityMore", "testAccessibilityAppearance", "testAccessibilityStatus",
 ) + MODULE_TESTS + PLAY_TESTS
-SAFE_TEST = re.compile(r"(?<![a-zA-Z0-9_])("+"|".join(TEST_IDS)+r")(?![a-zA-Z0-9_])")
+DIAL_DIAGNOSTIC = "testDiagnosticTodayWithoutDial"
+SAFE_TEST = re.compile(r"(?<![a-zA-Z0-9_])("+"|".join(TEST_IDS+(DIAL_DIAGNOSTIC,))+r")(?![a-zA-Z0-9_])")
 SAFE_STAGE = re.compile(
     r"(?<![a-zA-Z0-9_])VDQA:((?:today-root|tasks|calendar|wishes|more|appearance|chat|status)"
     r":(?:dark|light):(?:portrait|landscape):(?:marker|frame|orientation|appearance|myStatus|chat|hug|navigation)"
     r"|dock:(?:last-card-hidden|missing|overlap|destination)"
+    r"|dial:(?:heading|action|navigation)"
     r"|palette:(?:missing|initial|changed|undo-hidden|restored)"
     r"|module:(?:marker|frame|action|destination|validation|cancel|lock|protected-content)"
     r"|game:(?:catalog|pair|start|turn|cell|move|winner|rematch|history|restart)"
@@ -368,15 +424,26 @@ def reason(raw):
     if line: parts.append("L"+line[1])
     return " ".join(parts+[",".join(labels[:5]) if labels else "unclassified"])
 
-def read_result(path,section,*options):
+def read_result(path,section,*options,suffix):
+    require(section in ("summary","tests","activities"),"unknown result section")
+    def done(outcome,root=None):
+        print("XCREADER",suffix,section,outcome)
+        return root if root is not None else {}
     try:
         proc=subprocess.run(["xcrun","xcresulttool","get","test-results",section,"--path",str(path),*options],
                             env=ENV,capture_output=True,check=False,timeout=45)
-        if proc.returncode!=0: return {}
+    except subprocess.TimeoutExpired:
+        return done("timeout")
+    except (OSError,subprocess.SubprocessError):
+        return done("command-error")
+    if proc.returncode!=0: return done("command-failed")
+    if not proc.stdout or not proc.stdout.strip(): return done("empty")
+    try:
         root=json.loads(proc.stdout)
-        return root if isinstance(root,dict) else {}
-    except (OSError,ValueError,TypeError,subprocess.SubprocessError):
-        return {}
+    except (ValueError,TypeError):
+        return done("malformed")
+    if not isinstance(root,dict): return done("malformed")
+    return done("ok",root) if root else done("empty")
 
 # Only these bounded, fixture-only tokens may leave the temporary runner.
 # Activity names are a second source when Xcode doesn't forward Swift stdout.
@@ -389,6 +456,19 @@ AX_MARKER = re.compile(
     r"(none|unresolved|(?:button|text|image|field|cell|switch|slider|navigation|other):"
     r"(?:pair|completed|month|styles|status|action|summary|dock|tile|day|palette|unknown):"
     r"(?:na|-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}))\]")
+AX_ENTRY = re.compile(
+    r"\[VDAXENTRY:("+"|".join(AX_TESTS)+r"):(audit-start|audit-(?:completed|thrown)-[012]|(?:contrast|clipped|dynamic-type|hit-region|label|traits|detection|other):(?:present|missing))\]")
+
+def ax_test_for_screen(screen,expected):
+    if screen=="today-root" and expected==(DIAL_DIAGNOSTIC,):
+        return DIAL_DIAGNOSTIC
+    return AX_TESTS[screen]
+
+def collect_entries(entries,text,expected):
+    for screen,phase in AX_ENTRY.findall(text):
+        test=ax_test_for_screen(screen,expected)
+        if test in expected: entries.add((test,phase))
+
 PLAY_MARKER = re.compile(
     rb"\[VDPLAY:(catalog:(?:launch|tile-[0-9])|round:(?:launch|start|move-[0-4]|winner|rematch|restart))\]")
 # Only recognized XCTest method names may survive a module console trace.
@@ -400,7 +480,7 @@ MODULE_MARKER = re.compile(
 
 def collect_ax(markers,text,expected):
     for screen,kind,detail in AX_MARKER.findall(text):
-        test=AX_TESTS[screen]
+        test=ax_test_for_screen(screen,expected)
         if test not in expected: continue
         if "," in detail and any(abs(int(n))>8192 for n in detail.rsplit(":",1)[1].split(",")): continue
         markers.add((test,kind,detail))
@@ -415,7 +495,7 @@ AX_PROBE = re.compile(
 def collect_probes(probes,text,expected):
     for token in AX_PROBE.findall(text):
         screen,kind,role,shape=token.split(":")
-        test=AX_TESTS[screen]
+        test=ax_test_for_screen(screen,expected)
         if test in expected:
             probes.setdefault((test,kind),(role,shape))
 
@@ -429,8 +509,10 @@ def trace_console(log,suffix,expected):
     play={}
     modules={}
     probes={}
+    entries=set()
     for line in iter(lambda:log.readline(65536),b""):
         if b"[VDPROBE:" in line: collect_probes(probes,line.decode("utf-8","replace"),expected)
+        if b"[VDAXENTRY:" in line: collect_entries(entries,line.decode("utf-8","replace"),expected)
         if b"[VDAX:" in line: collect_ax(ax,line.decode("utf-8","replace"),expected)
         if b"testModule" in line:
             for token,event in MODULE_MARKER.findall(line):
@@ -444,12 +526,12 @@ def trace_console(log,suffix,expected):
     for name in modules: print("XCSTAGE",suffix,name,modules[name])
     covered={test for test,kind,detail in ax}
     report_probes({k:v for k,v in probes.items() if k[0] in covered},suffix)
-    return ax
+    return ax,entries
 
-def report_result(path,suffix,expected,markers=None):
-    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|focus|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
+def report_result(path,suffix,expected,markers=None,entries=None):
+    require(re.fullmatch(r"(?:phone|pad)-(?:large-(?:flows|screens|focus|dial-(?:baseline|no-dial)|(?:play|audit|modules)-[1-9]\d*)|accessibility-extra-large-screens)",suffix),
             "unknown simulated profile")
-    summary=read_result(path,"summary")
+    summary=read_result(path,"summary",suffix=suffix)
     def count(k):
         n=summary.get(k)
         return n if type(n) is int and 0<=n<=1000 else None
@@ -464,10 +546,11 @@ def report_result(path,suffix,expected,markers=None):
         failures.add((name or "runner",reason(row.get("failureText",row.get("message","")))))
     # The tree records individual statuses, and can supply detail where summary
     # only reports a generic failure or an aggregate count.
-    tree=read_result(path,"tests")
+    tree=read_result(path,"tests",suffix=suffix)
     states={}
     identifiers={}
     markers=set() if markers is None else markers
+    entries=set() if entries is None else entries
     def walk(nodes,current=None):
         for node in nodes if isinstance(nodes,list) else []:
             if not isinstance(node,dict): continue
@@ -485,17 +568,23 @@ def report_result(path,suffix,expected,markers=None):
             walk(node.get("children"),name)
     walk(tree.get("testNodes",[]))
     for name in expected:
-        if name not in AX_TESTS.values() or states.get(name)!="Failed": continue
-        if not any(row[0]==name for row in markers):
+        if (name not in AX_TESTS.values() and name!=DIAL_DIAGNOSTIC) or states.get(name)!="Failed": continue
+        phases={phase for test,phase in entries if test==name}
+        lifecycle_complete=("audit-start" in phases
+                            and any(p.startswith(("audit-completed-","audit-thrown-")) for p in phases))
+        if not any(row[0]==name for row in markers) or not lifecycle_complete:
             ident=identifiers.get(name,"VdvoemAuditUITests/"+name+"()")
-            activities=read_result(path,"activities","--test-id",ident)
+            activities=read_result(path,"activities","--test-id",ident,suffix=suffix)
             trace=json.dumps(activities,ensure_ascii=True)
             collect_ax(markers,trace,(name,))
+            collect_entries(entries,trace,(name,))
             probes={}
             collect_probes(probes,trace,(name,))
             report_probes(probes,suffix)
         if not any(row[0]==name for row in markers):
             print("XCAX",suffix,name,"no-marker")
+    for name,phase in sorted(entries):
+        print("XCAXENTRY",suffix,name,phase)
     for name,kind,detail in sorted(markers):
         print("XCAX",suffix,name,kind,detail)
     for name in sorted(states):
@@ -560,7 +649,8 @@ def run_shard(project,common,results,suffix,expected,limit):
     print("XCSHARD",suffix,"expected",len(expected),"limit",limit)
     ok=False
     modules=any(name in MODULE_TESTS for name in expected)
-    trace=modules or any(name in AX_TESTS.values() or name in PLAY_TESTS[:2] for name in expected)
+    trace=modules or any(name in AX_TESTS.values() or name in PLAY_TESTS[:2] or name==DIAL_DIAGNOSTIC
+                         for name in expected)
     command=[str(x) for x in (*common,*action,"test-without-building") if not (trace and x=="-quiet")]
     # Never publish console dumps or write them into the artifact directory.
     # An unlinked temporary file also retains progress on TimeoutExpired.
@@ -577,8 +667,8 @@ def run_shard(project,common,results,suffix,expected,limit):
             print("XCFAIL",suffix,"runner","execution-timeout")
         except OSError:
             print("XCFAIL",suffix,"runner","unable-to-start")
-        markers=trace_console(log,suffix,expected)
-    complete=report_result(bundle,suffix,expected,markers)
+        markers,entries=trace_console(log,suffix,expected)
+    complete=report_result(bundle,suffix,expected,markers,entries)
     return ok and complete
 
 FOCUSED_AX = {
@@ -586,9 +676,10 @@ FOCUSED_AX = {
     "pad": ("testAccessibilityToday", "testAccessibilityStatus", "testAccessibilityTasks"),
 }
 
-def simulator_tests(project,derived,results,selected="both",focused_first=False):
+def simulator_tests(project,derived,results,selected="both",focused_first=False,diagnose_today_dial=False):
     ui=(project/"AuditUITests"/"VdvoemAuditUITests.swift").read_text(encoding="utf-8-sig")
-    require(sorted(re.findall(r"\bfunc\s+(test\w+)\s*\(",ui))==sorted(TEST_IDS),
+    test_ids=TEST_IDS+((DIAL_DIAGNOSTIC,) if diagnose_today_dial else ())
+    require(sorted(re.findall(r"\bfunc\s+(test\w+)\s*\(",ui))==sorted(test_ids),
             "XCTest methods and sharded plan differ")
     generate(project)
     inventory=list(devices())
@@ -609,6 +700,13 @@ def simulator_tests(project,derived,results,selected="both",focused_first=False)
             # An isolated iPad runner has no iPhone build to reuse.
             if family=="phone" or selected=="pad":
                 run(*common,"build-for-testing",cwd=project,timeout=900)
+            if diagnose_today_dial:
+                run("xcrun","simctl","ui",udid,"content_size","large")
+                for name,method in (("baseline","testAccessibilityToday"),("no-dial",DIAL_DIAGNOSTIC)):
+                    suffix=family+"-large-dial-"+name
+                    if not run_shard(project,common,results,suffix,(method,),300):
+                        failed.append(suffix)
+                continue # Never run the full gate against a diagnostic binary.
             if focused_first:
                 run("xcrun","simctl","ui",udid,"content_size","large")
                 print("FOCUSED AX",family,len(FOCUSED_AX[family]))
@@ -670,7 +768,11 @@ def main():
     parser.add_argument("--family",choices=("both","phone","pad"),default="both",
                         help="run all UI scenarios on the chosen simulator family")
     parser.add_argument("--focused-first",action="store_true",help="require the R13 regressions to pass before full family verification")
+    parser.add_argument("--diagnose-today-dial",action="store_true",
+                        help="compare two Today audits; never report full UI verification")
     args=parser.parse_args()
+    require(not args.diagnose_today_dial or not (args.device_only or args.focused_first),
+            "Today Dial differential cannot run as a device or full verification")
     require(not (args.device_only and args.focused_first),"focused accessibility is simulator-only")
     require(not args.device_only or args.family=="both","device verification is not a simulator test")
     require(not args.sealed_ipa or args.device_only,"IPA export requires device verification")
@@ -705,12 +807,17 @@ def main():
         ui=root/"Simulator"
         require(source_copy(source,ui)==verified,"device and simulator sources differ")
         isolate_demo(ui,Path(__file__).with_name("VdvoemAuditUITests.swift"))
+        if args.diagnose_today_dial:
+            stage_today_dial_diagnostic(ui)
         if args.private_results:
             require(not os.environ.get("CI"),"CI cannot export test results")
         results=(args.private_results or root/"Results").resolve()
         require(source not in results.parents,"test results cannot be written in project")
         results.mkdir(parents=True,exist_ok=False)
-        simulator_tests(ui,root/"SimulatorDD",results,args.family,args.focused_first)
+        simulator_tests(ui,root/"SimulatorDD",results,args.family,args.focused_first,args.diagnose_today_dial)
+        if args.diagnose_today_dial:
+            print("PASS Today Dial differential only; full verification was not run")
+            return
         print("PASS native verification; no archive, upload or deployment")
 
 if __name__=="__main__":

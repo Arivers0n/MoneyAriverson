@@ -139,6 +139,18 @@ jobs:
           set -euo pipefail
           python3 Vdvoem/QA/native_check.py Vdvoem --family "$SIM_FAMILY" --focused-first
           test -z "$(git status --porcelain -- Vdvoem)"
+      - name: Compare Today with and without the idle Dial layer
+        if: always() && !cancelled() && steps.ui.outcome == 'failure'
+        id: today_dial
+        shell: bash
+        env:
+          VERIFIED_DEVICE_SOURCE: ${{ needs.device.outputs.source }}
+          SIM_FAMILY: ${{ matrix.family }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python3 Vdvoem/QA/native_check.py Vdvoem --family "$SIM_FAMILY" --diagnose-today-dial
+          test -z "$(git status --porcelain -- Vdvoem)"
       - name: Capture the verified candidate on independent iPhone and iPad simulators
         if: always() && !cancelled() && matrix.family == 'pad' && (steps.ui.outcome == 'success' || steps.ui.outcome == 'failure')
         id: previews
