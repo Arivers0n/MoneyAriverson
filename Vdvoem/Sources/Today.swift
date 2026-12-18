@@ -42,10 +42,13 @@ extension EnvironmentValues {
 
 /// Keep the native top transition without drawing or clipping a second edge at the dock.
 private struct VDTodayScrollEdges: ViewModifier {
+    let hasFloatingHeader: Bool
+
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
                 .scrollEdgeEffectHidden(true, for: .bottom)
+                .scrollEdgeEffectHidden(hasFloatingHeader, for: .top)
                 .scrollEdgeEffectStyle(.soft, for: .top)
         } else {
             content
@@ -97,10 +100,8 @@ struct TodayView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            VStack(spacing: 0) {
-                if type < .xxLarge { title(style).padding(.bottom, 12) }
-                page(style, width: max(0, proxy.size.width), height: max(0, proxy.size.height))
-            }
+            page(style, width: max(0, proxy.size.width), height: max(0, proxy.size.height))
+                .vdScrollHeader(visible: type < .xxLarge) { title(style) }
         }
         .background {
             if let rootBackdrop {
@@ -123,7 +124,7 @@ struct TodayView: View {
         // The Nearby tab has its own heading. Do not reserve an empty bar above
         // it, but keep the system Back/Close buttons on pushed and linked screens.
         .toolbar(rootBackdrop != nil && style == .nearby ? .hidden : .automatic, for: .navigationBar)
-        .toolbarBackground(rootBackdrop != nil ? .hidden : .automatic, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .environment(\.todayPalette, TodayPalette.make(store, scheme))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.p.themeID)
     }
@@ -179,7 +180,7 @@ struct TodayView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .dockScroll()
-        .modifier(VDTodayScrollEdges())
+        .modifier(VDTodayScrollEdges(hasFloatingHeader: type < .xxLarge))
         .navigationTitle(st == .nearby && rootBackdrop != nil ? "Сегодня" : "")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showStatus) { StatusSheet().environmentObject(store) }

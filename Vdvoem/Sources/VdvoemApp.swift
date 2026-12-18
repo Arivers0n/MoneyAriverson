@@ -54,6 +54,9 @@ struct VdvoemApp: App {
             .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
                 NavFont.apply(store.p.design)
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.reduceTransparencyStatusDidChangeNotification)) { _ in
+                NavFont.apply(store.p.design)
+            }
             .onChange(of: store.p.design) { _, d in NavFont.apply(d) }
             .onChange(of: store.p.themeID) { _, _ in NavFont.apply(store.p.design) }
             // Короткое содержимое не «пружинит» вверх-вниз: шапка и экран стоят на месте.
@@ -310,5 +313,6 @@ struct ModuleView: View {
             }
         }
         .navigationTitle(module.title)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 }

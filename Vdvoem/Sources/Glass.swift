@@ -161,9 +161,13 @@ enum NavFont {
             if transparent {
                 a.configureWithTransparentBackground()
             } else {
-                a.configureWithOpaqueBackground()
-                a.backgroundColor = UIColor(Pal.bg)
-                a.shadowColor = UIColor.separator.withAlphaComponent(0.18)
+                if UIAccessibility.isReduceTransparencyEnabled {
+                    a.configureWithOpaqueBackground()
+                    a.backgroundColor = UIColor(Pal.bg)
+                } else {
+                    a.configureWithTransparentBackground()
+                    a.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
+                }
             }
             // The navigation bar owns fitting, Bold Text and the large-content viewer.
             // At accessibility sizes let UIKit apply its own title metrics.
@@ -173,7 +177,7 @@ enum NavFont {
             }
             return a
         }
-        // Только в начале списка виден фон. При прокрутке подписи не просвечивают сквозь заголовок.
+        // При прокрутке оставляем лёгкое стекло вместо сплошной плашки.
         let standard = make(false), edge = make(true)
         let proxy = UINavigationBar.appearance()
         proxy.standardAppearance = standard
@@ -242,9 +246,48 @@ extension View {
     }
 }
 
+/// Отдельный стеклянный слой для собственной шапки «Сегодня».
+/// Отступ резервирует место для кнопок только в начале прокрутки.
+private struct VDScrollHeader<Header: View>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let visible: Bool
+    let header: () -> Header
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if visible {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                header()
+                    .padding(.bottom, 12)
+                    .background(alignment: .top) {
+                        if reduceTransparency {
+                            Pal.bg.ignoresSafeArea(edges: .top)
+                        } else {
+                            Rectangle().fill(.ultraThinMaterial)
+                                .mask(LinearGradient(stops: [
+                                    .init(color: .black, location: 0),
+                                    .init(color: .black, location: 0.30),
+                                    .init(color: .black.opacity(0.65), location: 0.64),
+                                    .init(color: .clear, location: 1)
+                                ], startPoint: .top, endPoint: .bottom))
+                                .ignoresSafeArea(edges: .top)
+                        }
+                    }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func vdScrollHeader<H: View>(visible: Bool, @ViewBuilder header: @escaping () -> H) -> some View {
+        modifier(VDScrollHeader(visible: visible, header: header))
+    }
+}
+
 /// Мягкий верхний край на iOS 26: содержимое уходит под шапку плавно, без полосы с резкой границей.
 struct SoftTopEdge: ViewModifier {
-    var hardTopEdge = true
+    var hardTopEdge = false
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.scrollEdgeEffectHidden(true, for: .bottom).scrollEdgeEffectStyle(hardTopEdge ? .hard : .soft, for: .top)

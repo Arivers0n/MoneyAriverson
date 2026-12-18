@@ -470,8 +470,7 @@ struct AppearanceView: View {
         .background(ThemeBackground())
         .modifier(SoftTopEdge())
         .navigationTitle("Оформление")
-        .toolbarBackground(Pal.bg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { confirmReset = true } label: {
