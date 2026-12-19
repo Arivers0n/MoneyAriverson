@@ -53,7 +53,7 @@ struct SignInSheet: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var sync: SyncEngine
     @Environment(\.dismiss) private var dismiss
-    @State private var register = true
+    private let register = false
     @State private var email = ""
     @State private var pass = ""
     @State private var error: String?
@@ -67,11 +67,7 @@ struct SignInSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Picker("", selection: $register.animation(Motion.spring)) {
-                        Text("Новый аккаунт").tag(true)
-                        Text("Вход").tag(false)
-                    }
-                    .pickerStyle(.segmented)
+                    Text("Войдите с аккаунтом Амстердама, созданным администратором.").font(.footnote)
 
                     VStack(spacing: 0) {
                         TextField("Почта", text: $email)
@@ -111,24 +107,6 @@ struct SignInSheet: View {
                     .buttonStyle(PressStyle())
                     .disabled(!ready).opacity(ready ? 1 : 0.5)
 
-                    HStack(spacing: 10) {
-                        Rectangle().fill(.quaternary).frame(height: 1)
-                        Text("или").font(.footnote).foregroundStyle(.secondary)
-                        Rectangle().fill(.quaternary).frame(height: 1)
-                    }
-
-                    Button { Task { await yandex() } } label: {
-                        HStack(spacing: 10) {
-                            Text("Я").font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(.white).frame(width: 26, height: 26)
-                                .background(Color(hex: "FC3F1D"), in: Circle())
-                            Text("Войти через Яндекс").font(.headline).foregroundStyle(.primary)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 14)
-                        .card()
-                    }
-                    .buttonStyle(PressStyle())
-                    .disabled(working)
 
                     Text(register
                          ? "Пара и все данные этого телефона сохранятся — они просто привяжутся к аккаунту."

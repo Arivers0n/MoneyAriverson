@@ -103,7 +103,7 @@ struct VDShell<Content: View>: View {
     let e: VDLookEntry
     var title: String
     var icon: String
-    var url = "vdvoem://home"
+    var url = "vdvoem-amsterdam://home"
     var photoBackground = false
     @ViewBuilder var content: () -> Content
 
@@ -204,7 +204,7 @@ struct VDTasksView: View {
         let total = e.snap.taskTotals[e.look.scope.rawValue] ?? list.count
         let limit = family == .systemSmall ? 3 : (family == .systemMedium ? 4 : 9)
         let title = e.look.scope == .me ? "Мои задачи" : (e.look.scope == .partner ? "Задачи: \(e.snap.partnerName)" : "Задачи")
-        VDShell(e: e, title: title, icon: "checklist", url: "vdvoem://tasks") {
+        VDShell(e: e, title: title, icon: "checklist", url: "vdvoem-amsterdam://tasks") {
             if list.isEmpty { Empty(text: "Всё сделано 🎉") }
             else {
                 ForEach(Array(list.prefix(limit).enumerated()), id: \.offset) { _, t in
@@ -252,7 +252,7 @@ struct VDWeekView: View {
             return a + b
         }
         let upcoming = e.snap.events.filter { daysFrom($0.date, now: e.date) < 7 }
-        VDShell(e: e, title: "Неделя", icon: "calendar", url: "vdvoem://calendar") {
+        VDShell(e: e, title: "Неделя", icon: "calendar", url: "vdvoem-amsterdam://calendar") {
             HStack(spacing: 0) {
                 ForEach(days, id: \.self) { d in
                     let today = cal.isDateInToday(d)
@@ -324,10 +324,10 @@ struct VDDatesView: View {
                 } else { Text("Нет событий").font(.headline) }
             }.frame(maxWidth: .infinity, alignment: .leading)
                 .privacySensitive()
-                .widgetURL(URL(string: "vdvoem://calendar"))
+                .widgetURL(URL(string: "vdvoem-amsterdam://calendar"))
                 .containerBackground(for: .widget) { Color.clear }
         } else {
-            VDShell(e: e, title: "Даты", icon: "gift", url: "vdvoem://calendar") {
+            VDShell(e: e, title: "Даты", icon: "gift", url: "vdvoem-amsterdam://calendar") {
                 if list.isEmpty { Empty(text: "Добавьте даты в календаре") }
                 else if family == .systemSmall, let f = list.first {
                     Text(f.emoji).font(.system(size: 30))
@@ -368,7 +368,7 @@ struct VDPlansView: View {
     @Environment(\.widgetFamily) private var family
     let e: VDLookEntry
     var body: some View {
-        VDShell(e: e, title: "Планы", icon: "flag", url: "vdvoem://plans") {
+        VDShell(e: e, title: "Планы", icon: "flag", url: "vdvoem-amsterdam://plans") {
             if e.snap.plans.isEmpty { Empty(text: "Планов пока нет") }
             else {
                 ForEach(Array(e.snap.plans.prefix(family == .systemLarge ? 4 : 2).enumerated()), id: \.offset) { _, p in
@@ -407,7 +407,7 @@ struct VDWishesView: View {
     @Environment(\.widgetFamily) private var family
     let e: VDLookEntry
     var body: some View {
-        VDShell(e: e, title: "Хотелки: \(e.snap.partnerName)", icon: "sparkles", url: "vdvoem://wishes") {
+        VDShell(e: e, title: "Хотелки: \(e.snap.partnerName)", icon: "sparkles", url: "vdvoem-amsterdam://wishes") {
             if e.snap.wishes.isEmpty { Empty(text: "Список пуст") }
             else {
                 ForEach(Array(e.snap.wishes.prefix(family == .systemSmall ? 4 : 4).enumerated()), id: \.offset) { _, w in
@@ -437,7 +437,7 @@ struct VDMoviesView: View {
     let e: VDLookEntry
     var body: some View {
         let list = e.snap.movies.filter { e.look.scope == .all || $0.owner == (e.look.scope == .me ? "me" : "partner") }
-        VDShell(e: e, title: "Кино", icon: "film", url: "vdvoem://movies") {
+        VDShell(e: e, title: "Кино", icon: "film", url: "vdvoem-amsterdam://movies") {
             if list.isEmpty { Empty(text: "Список пуст") }
             else {
                 ForEach(Array(list.prefix(family == .systemSmall ? 3 : 4).enumerated()), id: \.offset) { _, m in
@@ -472,7 +472,7 @@ struct VDCapsuleWidget: Widget {
 struct VDCapsuleView: View {
     let e: VDLookEntry
     var body: some View {
-        VDShell(e: e, title: "Капсула", icon: "hourglass", url: "vdvoem://capsules") {
+        VDShell(e: e, title: "Капсула", icon: "hourglass", url: "vdvoem-amsterdam://capsules") {
             if let d = e.snap.capsuleOpens {
                 let n = max(0, daysFrom(d, now: e.date))
                 Text("\(n)").font(.system(size: 44, weight: .bold, design: .rounded)).minimumScaleFactor(0.6)
@@ -499,7 +499,7 @@ struct VDPollView: View {
     @Environment(\.widgetFamily) private var family
     let e: VDLookEntry
     var body: some View {
-        VDShell(e: e, title: "Голосование", icon: "chart.bar", url: "vdvoem://polls") {
+        VDShell(e: e, title: "Голосование", icon: "chart.bar", url: "vdvoem-amsterdam://polls") {
             if let p = e.snap.poll {
                 Text(p.question).font(.subheadline.weight(.semibold)).lineLimit(2)
                 let total = max(1, p.options.reduce(0) { $0 + $1.votes })
@@ -530,7 +530,7 @@ struct VDGamesWidget: Widget {
 struct VDGamesView: View {
     let e: VDLookEntry
     var body: some View {
-        VDShell(e: e, title: "Игры", icon: "gamecontroller", url: "vdvoem://games") {
+        VDShell(e: e, title: "Игры", icon: "gamecontroller", url: "vdvoem-amsterdam://games") {
             HStack(spacing: 0) {
                 VStack { Text("\(e.snap.winsMe)").font(.system(size: 34, weight: .bold, design: .rounded)); Text(e.snap.myName).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }.frame(maxWidth: .infinity)
                 Text(":").font(.title2).foregroundStyle(.secondary)
@@ -557,7 +557,7 @@ struct VDPetWidget: Widget {
 struct VDPetView: View {
     let e: VDLookEntry
     var body: some View {
-        VDShell(e: e, title: "Питомец", icon: "pawprint", url: "vdvoem://pet") {
+        VDShell(e: e, title: "Питомец", icon: "pawprint", url: "vdvoem-amsterdam://pet") {
             if e.snap.petName.isEmpty { Empty(text: "Питомца пока нет") }
             else {
                 Text(e.snap.petFedHours >= 8 ? "🥺" : "😸").font(.system(size: 38))
@@ -596,7 +596,7 @@ struct VDPhotoView: View {
             }
         }
         .privacySensitive()
-        .widgetURL(URL(string: "vdvoem://photos"))
+        .widgetURL(URL(string: "vdvoem-amsterdam://photos"))
         .containerBackground(for: .widget) {
             if e.snap.allowsDisplay, let p = e.photo { Image(uiImage: p).resizable().scaledToFill().privacySensitive() }
             else { LinearGradient(colors: [vdHex(e.snap.partnerHex).opacity(0.28), Color(.systemBackground)], startPoint: .top, endPoint: .bottom) }
@@ -619,7 +619,7 @@ struct VDChatWidget: Widget {
 struct VDChatView: View {
     let e: VDLookEntry
     var body: some View {
-        VDShell(e: e, title: "Чат", icon: "bubble.left.and.bubble.right", url: "vdvoem://chat") {
+        VDShell(e: e, title: "Чат", icon: "bubble.left.and.bubble.right", url: "vdvoem-amsterdam://chat") {
             if e.snap.lastMessage.isEmpty { Empty(text: "Сообщений пока нет") }
             else {
                 Text(e.snap.lastMessage).font(.subheadline).lineLimit(3)

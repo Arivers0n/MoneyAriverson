@@ -3,7 +3,7 @@ name: Vdvoem glass headers unsigned device build
 "on":
   push:
     branches:
-      - audit/vdvoem-glass-top-20261218
+      - audit/vdvoem-configurable-20261219
 
 permissions:
   contents: read

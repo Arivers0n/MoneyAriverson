@@ -10,11 +10,11 @@ import Security
 /// находят одну и ту же группу, как бы её ни назвали.
 ///
 /// Запасной канал: если App Group подписью не выдан, данные идут через общую группу связки ключей
-/// «<команда>.vdvoem.shared». Ей достаточно wildcard-права профиля, а префикс команды
+/// «<команда>.vdvoem.amsterdam.shared». Ей достаточно wildcard-права профиля, а префикс команды
 /// узнаётся запросом к самой связке. Если не работают оба канала, конструктор в приложении
 /// всё равно работает, а виджет показывает нейтральную подсказку.
 enum WidgetShared {
-    static let defaultGroup = "group.ru.vdvoem.app"
+    static let defaultGroup = "group.ru.vdvoem.app.amsterdam"
     static let snapshotFile = "vd-snapshot.json"
     static let photoFile = "vd-photo.jpg"
 
@@ -42,7 +42,7 @@ enum WidgetShared {
         let ids = Set(teams)
         guard ids.count == 1, let id = ids.first, id.utf8.count == 10,
               id.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }) else { return [] }
-        let aliases: Set = ["group.\(id).ru.vdvoem.app", "\(defaultGroup).\(id)"]
+        let aliases: Set = ["group.\(id).ru.vdvoem.app.amsterdam", "\(defaultGroup).\(id)"]
         let matching = Set(provisioned).intersection(aliases)
         return matching.count == 1 ? Array(matching) : []
     }
@@ -159,14 +159,14 @@ enum WidgetShared {
 
 /// Общая группа связки ключей двух процессов одной команды.
 enum SharedKeychain {
-    private static let service = "ru.vdvoem.app.widgets"
+    private static let service = "ru.vdvoem.app.amsterdam.widgets"
 
-    /// «<команда>.vdvoem.shared». Префикс команды берём у самой системы: кладём пробную запись
+    /// «<команда>.vdvoem.amsterdam.shared». Префикс команды берём у самой системы: кладём пробную запись
     /// в стандартную группу процесса и читаем, как её назвали («КОМАНДА.com.ariverson…»).
     static let group: String? = {
         let probe: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "ru.vdvoem.app.probe",
+            kSecAttrService as String: "ru.vdvoem.app.amsterdam.probe",
             kSecAttrAccount as String: "team",
         ]
         var found: CFTypeRef?
@@ -184,7 +184,7 @@ enum SharedKeychain {
               let full = attrs[kSecAttrAccessGroup as String] as? String,
               let team = full.split(separator: ".").first, !team.isEmpty
         else { return nil }
-        return "\(team).vdvoem.shared"
+        return "\(team).vdvoem.amsterdam.shared"
     }()
 
     private static func base(_ name: String, group: String) -> [String: Any] {

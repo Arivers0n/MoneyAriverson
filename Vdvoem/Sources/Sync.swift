@@ -5,7 +5,14 @@ import AuthenticationServices
 // MARK: - Настройки сервера
 
 enum VDConfig {
-    static let base = "https://2-27-25-140.sslip.io:8443"
+    static let base: String = {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "VDServerURL") as? String,
+              let url = URLComponents(string: value), url.scheme == "https",
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/" else { return "https://localhost.invalid" }
+        return value.hasSuffix("/") ? String(value.dropLast()) : value
+    }()
 }
 
 // MARK: - Связка ключей (логин и пароль устройства)
@@ -13,7 +20,7 @@ enum VDConfig {
 enum Keychain {
     private static func query(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "ru.vdvoem.app",
+         kSecAttrService as String: "ru.vdvoem.app.amsterdam",
          kSecAttrAccount as String: key]
     }
 
@@ -1200,7 +1207,7 @@ final class OAuthWeb: NSObject, ASWebAuthenticationPresentationContextProviding 
         current = w
         defer { current = nil }
         return try await withCheckedThrowingContinuation { cont in
-            let s = ASWebAuthenticationSession(url: url, callbackURLScheme: "vdvoem") { cb, err in
+            let s = ASWebAuthenticationSession(url: url, callbackURLScheme: "vdvoem-amsterdam") { cb, err in
                 if let cb { cont.resume(returning: cb) }
                 else if let e = err as? ASWebAuthenticationSessionError, e.code == .canceledLogin {
                     cont.resume(throwing: SyncError.server("Вход отменён"))

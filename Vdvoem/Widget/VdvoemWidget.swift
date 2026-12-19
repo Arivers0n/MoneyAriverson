@@ -109,7 +109,7 @@ struct VDView: View {
             }
         }
         .privacySensitive()
-        .widgetURL(URL(string: entry.hasData && entry.content == .photo ? "vdvoem://photos" : "vdvoem://home"))
+        .widgetURL(URL(string: entry.hasData && entry.content == .photo ? "vdvoem-amsterdam://photos" : "vdvoem-amsterdam://home"))
         .containerBackground(for: .widget) { background }
     }
 

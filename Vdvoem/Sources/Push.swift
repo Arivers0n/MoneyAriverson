@@ -36,13 +36,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     // Нажали на уведомление — открываем нужный раздел.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        guard let open = info["open"] as? String, let url = URL(string: "vdvoem://\(open)") else { return }
+        guard let open = info["open"] as? String, let url = URL(string: "vdvoem-amsterdam://\(open)") else { return }
         await MainActor.run { UIApplication.shared.open(url) }
     }
 }
 
 enum Push {
-    static let refreshID = "ru.vdvoem.app.refresh"
+    static let refreshID = "ru.vdvoem.app.amsterdam.refresh"
     static var token: String? { UserDefaults.standard.string(forKey: "vd.apns") }
     /// Токен доставлен на сервер — запасной вариант не нужен.
     static var working: Bool { UserDefaults.standard.bool(forKey: "vd.pushOK") }
@@ -54,7 +54,6 @@ enum Push {
         var st = await c.notificationSettings().authorizationStatus
         if st == .notDetermined { _ = await Notifier.request(); st = await c.notificationSettings().authorizationStatus }
         guard !Task.isCancelled, st == .authorized || st == .provisional else { return }
-        UIApplication.shared.registerForRemoteNotifications()
     }
 
     // Сериализуем смену привязки: запоздалый remove старой сессии не

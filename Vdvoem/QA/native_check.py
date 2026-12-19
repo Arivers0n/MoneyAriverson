@@ -99,11 +99,11 @@ def inspect_plist(info, extension=False, built=False):
         tablet=info.get("UISupportedInterfaceOrientations~ipad",[])
         require(len(tablet)==4 and set(tablet)==IPAD,"iPad needs exactly four orientations")
         require(not info.get("UIRequiresFullScreen",False),"unexpected iPad full-screen restriction")
-        require(any("vdvoem" in row.get("CFBundleURLSchemes",[]) for row in info.get("CFBundleURLTypes",[])),"missing widget route")
+        require(any("vdvoem-amsterdam" in row.get("CFBundleURLSchemes",[]) for row in info.get("CFBundleURLTypes",[])),"missing widget route")
     if built:
         require(sorted(info.get("UIDeviceFamily",[])) == [1,2], "built plist missing phone/tablet family")
         suffix=".widget" if extension else ""
-        require(info.get("CFBundleIdentifier")=="ru.vdvoem.app"+suffix,"unexpected product id")
+        require(info.get("CFBundleIdentifier")=="ru.vdvoem.app.amsterdam"+suffix,"unexpected product id")
         require(info.get("CFBundlePackageType")==("XPC!" if extension else "APPL"),"product type")
         require(str(info.get("MinimumOSVersion","")) in {"17.0","17.0.0","17"},"deployment target changed")
         require(info.get("DTPlatformName")=="iphoneos","not an iOS device build")

@@ -22,10 +22,11 @@ targets:
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: Вдвоём
+        CFBundleDisplayName: Вдвоём Амстердам
+        VDServerURL: "https://localhost.invalid"
         CFBundleURLTypes:
-          - CFBundleURLName: ru.vdvoem.app
-            CFBundleURLSchemes: [vdvoem]
+          - CFBundleURLName: ru.vdvoem.app.amsterdam
+            CFBundleURLSchemes: [vdvoem-amsterdam]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -40,11 +41,11 @@ targets:
         NSCameraUsageDescription: Чтобы снимать общие фото
         NSMicrophoneUsageDescription: Чтобы записывать голосовые сообщения и кружки
         ITSAppUsesNonExemptEncryption: false
-        UIBackgroundModes: [fetch, remote-notification]
-        BGTaskSchedulerPermittedIdentifiers: [ru.vdvoem.app.refresh]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [ru.vdvoem.app.amsterdam.refresh]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ru.vdvoem.app
+        PRODUCT_BUNDLE_IDENTIFIER: ru.vdvoem.app.amsterdam
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Night AppIcon-Indigo AppIcon-Mint AppIcon-Gold AppIcon-Berry AppIcon-Sunset AppIcon-Lavender AppIcon-Aurora AppIcon-Mono AppIcon-Ink AppIcon-Pearl AppIcon-Neon AppIcon-Mocha AppIcon-Toy AppIcon-Paper"
@@ -52,8 +53,7 @@ targets:
     entitlements:
       path: Sources/Vdvoem.entitlements
       properties:
-        com.apple.security.application-groups: [group.ru.vdvoem.app]
-        aps-environment: production
+        com.apple.security.application-groups: [group.ru.vdvoem.app.amsterdam]
   VdvoemWidget:
     type: app-extension
     platform: iOS
@@ -66,7 +66,7 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
-        CFBundleDisplayName: Вдвоём
+        CFBundleDisplayName: Вдвоём Амстердам
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -74,10 +74,10 @@ targets:
     entitlements:
       path: Widget/VdvoemWidget.entitlements
       properties:
-        com.apple.security.application-groups: [group.ru.vdvoem.app]
+        com.apple.security.application-groups: [group.ru.vdvoem.app.amsterdam]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ru.vdvoem.app.widget
+        PRODUCT_BUNDLE_IDENTIFIER: ru.vdvoem.app.amsterdam.widget
         PRODUCT_NAME: VdvoemWidget
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: "YES"

@@ -6,7 +6,7 @@ final class VDLinkQueue: ObservableObject {
     @Published var pending: Module?
 
     func open(_ url: URL) {
-        guard url.scheme?.lowercased() == "vdvoem", let host = url.host?.lowercased() else { return }
+        guard url.scheme?.lowercased() == "vdvoem-amsterdam", let host = url.host?.lowercased() else { return }
         let aliases = ["home": "today", "capsules": "capsule", "polls": "vote", "photos": "memories"]
         guard let target = Module(rawValue: aliases[host] ?? host) else { return }
         pending = target
