@@ -23,7 +23,7 @@ function seal(payload, publicKey) {
 }
 if (require.main === module) {
   const pem = fs.readFileSync(path.join(__dirname, "public.pem"));
-  const expected = "0675438278f58b922d31efa2979e3ece9210d165d2ea9802c93a4cda4cb06fbd";
+  const expected = "af1f861b1f55777379a8d334d2becff9ac036f821cc6dbc19ccad572a00e3189";
   const normalized = pem.toString("ascii").replace(/\r\n/g, "\n");
   if (![pem, normalized, normalized.replace(/\n/g, "\r\n")].some(
       bytes => crypto.createHash("sha256").update(bytes).digest("hex") === expected)) throw new Error("recipient mismatch");

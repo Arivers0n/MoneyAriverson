@@ -577,13 +577,6 @@ struct MoreView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Только под подписью: стекло, цвет и узор самой карточки остаются.
-                .background {
-                    RoundedRectangle(cornerRadius: Theme.r(5), style: .continuous)
-                        .fill(captions.card)
-                        .padding(.horizontal, -4)
-                        .allowsHitTesting(false)
-                }
                 .animation(nil, value: colorScheme)
         }
         .multilineTextAlignment(.leading)
